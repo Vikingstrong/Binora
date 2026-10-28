@@ -1,0 +1,5 @@
+# NestJS runtime files; shared rules live in ../../.gitignore
+# User uploads belong in runtime storage, not in the source repository.
+/uploads/
+/storage/
+/tmp/

@@ -1,0 +1,109 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PublicationStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum ApartmentStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+}
+
+model Developer {
+  id                String            @id @default(uuid()) @db.Uuid
+  name              String            @db.VarChar(160)
+  publicationStatus PublicationStatus @default(DRAFT)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  projects          Project[]
+  floorPlans        FloorPlan[]
+}
+
+model Project {
+  id                String            @id @default(uuid()) @db.Uuid
+  developerId       String            @db.Uuid
+  name              String            @db.VarChar(160)
+  city              String            @db.VarChar(120)
+  address           String            @db.VarChar(300)
+  description       String            @default("") @db.VarChar(5000)
+  publicationStatus PublicationStatus @default(DRAFT)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  developer         Developer         @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  buildings         Building[]
+
+  @@unique([id, developerId])
+  @@index([developerId, publicationStatus])
+}
+
+model Building {
+  id          String  @id @default(uuid()) @db.Uuid
+  developerId String  @db.Uuid
+  projectId   String  @db.Uuid
+  name        String  @db.VarChar(120)
+  floorsCount Int
+  project     Project @relation(fields: [projectId, developerId], references: [id, developerId], onDelete: Restrict)
+  floors      Floor[]
+
+  @@unique([id, developerId])
+  @@unique([projectId, name])
+}
+
+model Floor {
+  id          String      @id @default(uuid()) @db.Uuid
+  developerId String      @db.Uuid
+  buildingId  String      @db.Uuid
+  number      Int
+  building    Building    @relation(fields: [buildingId, developerId], references: [id, developerId], onDelete: Restrict)
+  apartments  Apartment[]
+
+  @@unique([id, developerId])
+  @@unique([buildingId, number])
+}
+
+model FloorPlan {
+  id              String      @id @default(uuid()) @db.Uuid
+  developerId     String      @db.Uuid
+  name            String      @db.VarChar(160)
+  drawingUrl      String?     @db.VarChar(2048)
+  geometry        Json?
+  geometryVersion Int?
+  developer       Developer   @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  apartments      Apartment[]
+
+  @@unique([id, developerId])
+  @@index([developerId])
+}
+
+model Apartment {
+  id                String            @id @default(uuid()) @db.Uuid
+  developerId       String            @db.Uuid
+  floorId           String            @db.Uuid
+  floorPlanId       String?           @db.Uuid
+  number            String            @db.VarChar(30)
+  rooms             Int
+  area              Decimal           @db.Decimal(8, 2)
+  price             Decimal?          @db.Decimal(14, 2)
+  currency          String?           @db.VarChar(3)
+  status            ApartmentStatus   @default(AVAILABLE)
+  publicationStatus PublicationStatus @default(DRAFT)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  floor             Floor             @relation(fields: [floorId, developerId], references: [id, developerId], onDelete: Restrict)
+  floorPlan         FloorPlan?        @relation(fields: [floorPlanId, developerId], references: [id, developerId], onDelete: Restrict)
+
+  @@unique([floorId, number])
+  @@index([floorPlanId, developerId])
+  @@index([publicationStatus, id])
+}

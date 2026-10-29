@@ -1,7 +1,9 @@
 # Binora API
 
-NestJS API для будущих модулей пользователей, недвижимости, 3D-доступа и заявок. Сейчас GET / возвращает Hello World!; БД и продуктовые модули ещё не подключены.
+NestJS API с Prisma 7 и PostgreSQL. GET /apartments/:id возвращает опубликованную квартиру по явному списку полей. Авторизация, запись и приватный 3D-доступ ещё не реализованы.
 
-Запуск из корня: pnpm dev:api. Адрес: http://localhost:4000; PORT задаётся через окружение процесса. Unit-тесты: pnpm --filter api test; HTTP e2e: pnpm --filter api test:e2e.
+Запуск из корня: pnpm dev:api. Адрес по умолчанию — http://127.0.0.1:4000. Скопируйте .env.example в .env внутри apps/api, укажите локальный DATABASE_URL и примените миграции. См. [инструкцию](../../docs/development/README.md).
 
-[Локальная разработка](../../docs/development/README.md) · [Архитектура](../../docs/architecture/README.md) · [План](../../docs/roadmap/roadmap.md).
+[Контракт публичного API](../../docs/specs/public-apartment-api.md) · [Модель данных](../../docs/specs/data-model.md) · [Архитектура](../../docs/architecture/README.md).
+
+Swagger после запуска API: http://127.0.0.1:4000/docs. JSON — /docs/openapi.json. В production выключен по умолчанию; SWAGGER_ENABLED=false отключает явно.

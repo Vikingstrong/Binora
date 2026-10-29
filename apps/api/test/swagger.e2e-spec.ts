@@ -1,0 +1,113 @@
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/database/prisma.service.js';
+import {
+  setupSwagger,
+  isSwaggerEnabled,
+  type SwaggerSettings,
+} from '../src/openapi/setup-swagger.js';
+
+async function createApp(settings: SwaggerSettings) {
+  const findFirst = vi.fn();
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PrismaService)
+    .useValue({ apartment: { findFirst } })
+    .compile();
+  const app = module.createNestApplication();
+  setupSwagger(app, settings);
+  await app.init();
+  return { app, findFirst };
+}
+
+describe('Swagger public contract', () => {
+  let app: INestApplication;
+  let findFirst: ReturnType<typeof vi.fn>;
+  beforeAll(async () => {
+    ({ app, findFirst } = await createApp({ nodeEnv: 'development' }));
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('serves the UI locally', async () => {
+    await request(app.getHttpServer())
+      .get('/docs/')
+      .expect(200)
+      .expect(/swagger-ui/);
+  });
+
+  it('documents the UUID, decimal strings, nullable fields and safe errors', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/docs/openapi.json')
+      .expect(200);
+    const operation = body.paths['/apartments/{id}'].get;
+    expect(operation.parameters[0].schema.format).toBe('uuid');
+    expect(Object.keys(operation.responses)).toEqual([
+      '200',
+      '400',
+      '404',
+      '500',
+    ]);
+    const schema = body.components.schemas.PublicApartmentDto;
+    expect(schema.properties.area.type).toBe('string');
+    expect(schema.properties.price).toMatchObject({
+      type: 'string',
+      nullable: true,
+    });
+    expect(schema.properties.currency.nullable).toBe(true);
+    expect(schema.properties.has3d.type).toBe('boolean');
+    expect(schema.required).toContain('price');
+    expect(
+      operation.responses['404'].content['application/json'].example.error.code,
+    ).toBe('NOT_FOUND');
+    expect(body.paths['/'].get.responses['200'].content).toHaveProperty(
+      'text/plain',
+    );
+    expect(body.servers).toEqual([{ url: '/' }]);
+    expect(JSON.stringify(body)).not.toMatch(
+      /"geometry"|geometryVersion|DATABASE_URL|passwordHash|publicationStatus/,
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('disables external validation and authorization persistence', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs/swagger-ui-init.js')
+      .expect(200);
+    expect(response.text).toMatch(/"validatorUrl":\s*null/);
+    expect(response.text).toMatch(/"persistAuthorization":\s*false/);
+  });
+});
+
+describe('Swagger exposure controls', () => {
+  it.each([
+    { nodeEnv: 'production' },
+    { nodeEnv: 'development', enabled: 'false' },
+  ])('does not register UI or JSON when disabled: %o', async (settings) => {
+    const { app } = await createApp(settings);
+    try {
+      for (const path of [
+        '/docs',
+        '/docs/',
+        '/docs/openapi.json',
+        '/docs-json',
+        '/docs-yaml',
+      ]) {
+        await request(app.getHttpServer()).get(path).expect(404);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('requires a valid explicit override', () => {
+    expect(isSwaggerEnabled({ nodeEnv: 'production', enabled: 'true' })).toBe(
+      true,
+    );
+    expect(() => isSwaggerEnabled({ enabled: 'yes' })).toThrow(
+      'SWAGGER_ENABLED must be true or false',
+    );
+  });
+});

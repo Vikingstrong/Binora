@@ -1,47 +1,38 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const subscribe = () => () => {};
-const getSnapshot = () => true;
-const getServerSnapshot = () => false;
-const labels: Record<string, string> = {
-  light: "Светлая",
-  dark: "Тёмная",
-  system: "Как в системе",
-};
+const options = [
+  { value: "light", label: "Светлая", icon: Sun },
+  { value: "dark", label: "Тёмная", icon: Moon },
+  { value: "system", label: "Системная", icon: Monitor },
+];
 
-// Ready for the future header; no product page is changed to mount it.
 export function ThemeSwitcher() {
-  const mounted = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const { theme, setTheme } = useTheme();
   const value = mounted ? (theme ?? "system") : "system";
-
+  const selected = options.find((option) => option.value === value) ?? options[2];
+  const Icon = selected.icon;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" disabled={!mounted}>
-          Тема: {labels[value] ?? labels.system}
+        <Button variant="ghost" size="icon-sm" disabled={!mounted} aria-label={`Оформление: ${selected.label}`} title={`Оформление: ${selected.label}`}>
+          <Icon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="min-w-44">
         <DropdownMenuLabel>Оформление</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuRadioGroup value={value} onValueChange={setTheme}>
-          {Object.entries(labels).map(([key, label]) => (
-            <DropdownMenuRadioItem key={key} value={key}>
-              {label}
+          {options.map(({ value, label, icon: OptionIcon }) => (
+            <DropdownMenuRadioItem key={value} value={value} className="gap-3">
+              <OptionIcon aria-hidden="true" />{label}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

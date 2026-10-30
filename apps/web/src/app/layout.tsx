@@ -1,3 +1,4 @@
+import { AuthProvider } from "@/components/auth/auth-provider";
 import type { Metadata } from "next";
 import { Onest } from "next/font/google";
 import { MotionProvider } from "@/components/motion-provider";
@@ -25,7 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
-          <MotionProvider>{children}</MotionProvider>
+          <MotionProvider><AuthProvider>{children}</AuthProvider></MotionProvider>
         </ThemeProvider>
       </body>
     </html>

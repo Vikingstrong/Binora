@@ -10,7 +10,9 @@
         "DATABASE_URL",
         "API_INTERNAL_URL",
         "SWAGGER_ENABLED",
-        "NODE_ENV"
+        "NODE_ENV",
+        "WEB_ORIGIN",
+        "APP_ORIGIN"
       ]
     },
     "build": {
@@ -24,7 +26,8 @@
         "dist/**"
       ],
       "env": [
-        "API_INTERNAL_URL"
+        "API_INTERNAL_URL",
+        "APP_ORIGIN"
       ]
     },
     "lint": {
@@ -37,7 +40,10 @@
       "outputs": []
     },
     "test:e2e": {
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "WEB_ORIGIN"
+      ]
     }
   }
 }

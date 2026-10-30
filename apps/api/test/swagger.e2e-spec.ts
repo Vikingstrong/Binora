@@ -38,6 +38,21 @@ describe('Swagger public contract', () => {
       .expect(/swagger-ui/);
   });
 
+  it('redirects browser navigation on the API port to the web Swagger origin', async () => {
+    for (const path of ['/docs', '/docs/']) {
+      const response = await request(app.getHttpServer())
+        .get(path)
+        .set('Accept', 'text/html')
+        .expect(307);
+      expect(response.headers.location).toBe('http://localhost:3000/docs');
+      expect(response.headers['cache-control']).toBe('no-store');
+    }
+    await request(app.getHttpServer())
+      .get('/docs/openapi.json')
+      .set('Accept', 'text/html')
+      .expect(200);
+  });
+
   it('documents the UUID, decimal strings, nullable fields and safe errors', async () => {
     const { body } = await request(app.getHttpServer())
       .get('/docs/openapi.json')
@@ -65,10 +80,18 @@ describe('Swagger public contract', () => {
     expect(body.paths['/'].get.responses['200'].content).toHaveProperty(
       'text/plain',
     );
-    expect(body.servers).toEqual([{ url: '/' }]);
+    expect(body.servers.map((server: { url: string }) => server.url)).toEqual([
+      '/api',
+      '/',
+    ]);
     expect(JSON.stringify(body)).not.toMatch(
       /"geometry"|geometryVersion|DATABASE_URL|passwordHash|publicationStatus/,
     );
+    expect(body.paths['/auth/account'].delete.requestBody).toBeDefined();
+    expect(body.paths['/auth/owner/transfer'].post.security).toBeDefined();
+    expect(
+      body.components.schemas.CredentialsDto.properties.password.minLength,
+    ).toBe(9);
     expect(findFirst).not.toHaveBeenCalled();
   });
 
@@ -78,6 +101,7 @@ describe('Swagger public contract', () => {
       .expect(200);
     expect(response.text).toMatch(/"validatorUrl":\s*null/);
     expect(response.text).toMatch(/"persistAuthorization":\s*false/);
+    expect(response.text).toContain('X-Binora-Request');
   });
 });
 

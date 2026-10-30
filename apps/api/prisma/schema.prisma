@@ -26,6 +26,7 @@ model Developer {
   publicationStatus PublicationStatus @default(DRAFT)
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  admins            User[]
   projects          Project[]
   floorPlans        FloorPlan[]
 }
@@ -106,4 +107,47 @@ model Apartment {
   @@unique([floorId, number])
   @@index([floorPlanId, developerId])
   @@index([publicationStatus, id])
+}
+
+
+enum UserRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique @db.VarChar(254)
+  passwordHash String    @db.VarChar(256)
+  role         UserRole  @default(MEMBER)
+  developerId  String?   @db.Uuid
+  developer    Developer? @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  isActive     Boolean   @default(true)
+  viewBalance  Int       @default(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  sessions     Session[]
+
+  @@index([developerId])
+}
+
+model Session {
+  tokenHash  String   @id @db.VarChar(64)
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthRateLimit {
+  key       String   @id @db.VarChar(64)
+  hits      Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }

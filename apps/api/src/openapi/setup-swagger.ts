@@ -1,3 +1,5 @@
+import type { Request, Response, NextFunction } from 'express';
+import { AuthSettings } from '../auth/auth.settings.js';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -25,12 +27,41 @@ export function setupSwagger(
   const options = new DocumentBuilder()
     .setTitle('Binora API')
     .setDescription(
-      'Публичный API Binora. Сейчас доступны чтение опубликованной квартиры и стартовый ответ сервиса. Авторизация, запись и доступ к 3D ещё не реализованы.',
+      'Публичный API Binora. Сейчас доступны чтение опубликованной квартиры и стартовый ответ сервиса. Доступны регистрация, серверные сессии и назначение Admin владельцем. Запись недвижимости и доступ к 3D ещё не реализованы.',
     )
     .setVersion('0.1.0')
-    .addServer('/')
+    .addCookieAuth(
+      'binora_session',
+      {
+        type: 'apiKey',
+        in: 'cookie',
+        description:
+          'HttpOnly session cookie; production: __Host-binora_session. Для POST/PUT/DELETE обязательны разрешённый Origin и X-Binora-Request: 1.',
+      },
+      'session',
+    )
+    .addServer('/api', 'Через сайт: откройте /docs на web и войдите в аккаунт')
+    .addServer('/', 'Прямой API: публичные GET')
     .build();
   const document = SwaggerModule.createDocument(app, options);
+  // Browser navigation belongs on the web origin, where /api, cookies and
+  // CSRF checks agree. Server-side asset/schema requests stay on the API.
+  const webDocs = new URL('/docs', app.get(AuthSettings).origin).href;
+  app.use(
+    '/docs',
+    (request: Request, response: Response, next: NextFunction) => {
+      if (
+        request.method === 'GET' &&
+        request.path === '/' &&
+        request.headers.accept?.toLowerCase().includes('text/html')
+      ) {
+        response.setHeader('Cache-Control', 'no-store');
+        response.redirect(307, webDocs);
+        return;
+      }
+      next();
+    },
+  );
   SwaggerModule.setup('docs', app, document, {
     jsonDocumentUrl: 'docs/openapi.json',
     raw: ['json'],
@@ -38,7 +69,23 @@ export function setupSwagger(
     swaggerOptions: {
       persistAuthorization: false,
       validatorUrl: null,
-      supportedSubmitMethods: ['get'],
+      supportedSubmitMethods: ['get', 'post', 'put', 'delete'],
+      requestInterceptor: (request: {
+        method: string;
+        headers: Record<string, string>;
+        body?: string;
+      }) => {
+        if (
+          ['POST', 'PUT', 'DELETE', 'PATCH'].includes(
+            request.method.toUpperCase(),
+          )
+        ) {
+          request.headers['X-Binora-Request'] = '1';
+          request.headers['Content-Type'] = 'application/json';
+          if (request.body === undefined) request.body = '{}';
+        }
+        return request;
+      },
     },
   });
   return document;

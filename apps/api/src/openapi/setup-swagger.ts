@@ -27,7 +27,7 @@ export function setupSwagger(
   const options = new DocumentBuilder()
     .setTitle('Binora API')
     .setDescription(
-      'Публичный API Binora. Сейчас доступны чтение опубликованной квартиры и стартовый ответ сервиса. Доступны регистрация, серверные сессии и назначение Admin владельцем. Запись недвижимости и доступ к 3D ещё не реализованы.',
+      'Публичный API Binora. Сейчас доступны чтение опубликованной квартиры и стартовый ответ сервиса. Доступны регистрация, серверные сессии, назначение Admin и кабинет Owner: компании, ЖК и список пользователей. Admin редактирует свою компанию и управляет корпусами её ЖК. Управление этажами/квартирами и доступ к 3D ещё не реализованы.',
     )
     .setVersion('0.1.0')
     .addCookieAuth(
@@ -72,6 +72,7 @@ export function setupSwagger(
       supportedSubmitMethods: ['get', 'post', 'put', 'delete'],
       requestInterceptor: (request: {
         method: string;
+        url: string;
         headers: Record<string, string>;
         body?: string;
       }) => {
@@ -81,8 +82,13 @@ export function setupSwagger(
           )
         ) {
           request.headers['X-Binora-Request'] = '1';
-          request.headers['Content-Type'] = 'application/json';
-          if (request.body === undefined) request.body = '{}';
+          const upload =
+            request.method.toUpperCase() === 'POST' &&
+            /\/media\/(developers|projects)\//.test(request.url);
+          if (!upload) {
+            request.headers['Content-Type'] = 'application/json';
+            if (request.body === undefined) request.body = '{}';
+          }
         }
         return request;
       },

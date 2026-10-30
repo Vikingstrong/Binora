@@ -107,9 +107,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void reload();
     };
     window.addEventListener("focus", focus);
+    const refresh = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    const interval = window.setInterval(refresh, 30000);
     return () => {
       invalidate();
       window.removeEventListener("focus", focus);
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(interval);
     };
   }, [reload, invalidate]);
   return (

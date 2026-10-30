@@ -1,3 +1,6 @@
+import { MediaModule } from './media/media.module.js';
+import { AdminModule } from './admin/admin.module.js';
+import { OwnerModule } from './owner/owner.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -12,6 +15,9 @@ import { AppService } from './app.service.js';
     ConfigModule.forRoot({ isGlobal: true }),
     ApartmentsModule,
     AuthModule,
+    OwnerModule,
+    AdminModule,
+    MediaModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_FILTER, useClass: PublicErrorFilter }],

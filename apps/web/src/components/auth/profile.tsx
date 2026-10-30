@@ -1,89 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import {
-  DeleteAccount,
-  LogoutButton,
-  TransferOwnership,
-} from "./account-actions";
-import { authRequest, useAuth } from "./auth-provider";
+import { useState } from "react";
+import { DeleteAccount, LogoutButton } from "./account-actions";
+import { useAuth } from "./auth-provider";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 const roles = {
   MEMBER: "Пользователь",
   ADMIN: "Администратор компании",
   OWNER: "Владелец платформы",
 };
-function AdminAssignment() {
-  const [message, setMessage] = useState("");
-  const [pending, setPending] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    const id = String(data.get("userId")).trim();
-    if (!/^[a-f0-9-]{36}$/i.test(id)) {
-      setMessage("Укажите UUID пользователя");
-      return;
-    }
-    setPending(true);
-    setMessage("");
-    try {
-      await authRequest(`admins/${id}`, "PUT", {
-        developerId: String(data.get("developerId")).trim() || null,
-      });
-      setMessage("Назначение обновлено. Пользователю нужно войти снова.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Не удалось обновить назначение",
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <section className="mt-8 rounded-xl border bg-card p-6">
-      <h2>Назначение администратора</h2>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        Пока по UUID существующих пользователя и компании. Пустое поле компании
-        отзывает роль Admin. Управление недвижимостью появится позже.
-      </p>
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="userId">UUID пользователя</Label>
-          <Input
-            id="userId"
-            name="userId"
-            required
-            maxLength={36}
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="developerId">UUID компании</Label>
-          <Input
-            id="developerId"
-            name="developerId"
-            maxLength={36}
-            disabled={pending}
-          />
-        </div>
-        <p role="status" className="text-sm leading-6">
-          {message}
-        </p>
-        <Button type="submit" disabled={pending} aria-busy={pending}>
-          {pending ? "Сохраняем…" : "Обновить назначение"}
-        </Button>
-      </form>
-    </section>
-  );
-}
-
 export function Profile() {
   const { state, reload, accept } = useAuth();
   const [deleted, setDeleted] = useState(false);
@@ -120,7 +47,7 @@ export function Profile() {
   const user = state.user;
   return (
     <>
-      {user.role !== "MEMBER" && (
+      {user.role === "ADMIN" && (
         <section
           aria-label="Ваши права доступа"
           className="mb-6 rounded-xl border bg-card px-6 py-5 sm:px-8"
@@ -128,15 +55,10 @@ export function Profile() {
           <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             Права доступа
           </p>
-          <h2 className="mt-3 text-xl">
-            {user.role === "OWNER"
-              ? "Вы владелец Binora"
-              : "Вы администратор компании"}
-          </h2>
+          <h2 className="mt-3 text-xl">Вы администратор компании</h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            {user.role === "OWNER"
-              ? "Вы назначаете администраторов и управляете их доступом. Управление объектами недвижимости появится следующим этапом."
-              : "Ваш доступ связан с назначенной компанией. Данные других компаний закрыты. Кабинет управления объектами пока в разработке."}
+            Ваш доступ связан с назначенной компанией. Данные других компаний
+            закрыты. Компания и её корпуса доступны в кабинете администратора.
           </p>
         </section>
       )}
@@ -173,12 +95,6 @@ export function Profile() {
           <LogoutButton />
         </div>
       </section>
-      {user.role === "OWNER" && (
-        <>
-          <AdminAssignment />
-          <TransferOwnership />
-        </>
-      )}
       <DeleteAccount
         owner={user.role === "OWNER"}
         onDeleted={() => {

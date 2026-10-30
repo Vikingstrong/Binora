@@ -1,0 +1,148 @@
+import { checkPublication } from '../media/publication.js';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { propertyInput } from '../owner/owner.dto.js';
+import { buildingInput } from './admin.dto.js';
+const companySelect = {
+  id: true,
+  name: true,
+  publicationStatus: true,
+} as const;
+const projectSelect = {
+  ...companySelect,
+  developerId: true,
+  city: true,
+  address: true,
+  description: true,
+} as const;
+const buildingSelect = {
+  id: true,
+  projectId: true,
+  name: true,
+  floorsCount: true,
+} as const;
+@Injectable()
+export class AdminService {
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  // Share assignment's lock, and read the current company inside every operation.
+  private inCompany<T>(
+    actorId: string,
+    operation: (tx: Prisma.TransactionClient, company: string) => Promise<T>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(72460921)`;
+      const actor = await tx.user.findUnique({
+        where: { id: actorId },
+        select: { role: true, isActive: true, developerId: true },
+      });
+      if (!actor?.isActive || actor.role !== 'ADMIN' || !actor.developerId)
+        throw new ForbiddenException();
+      return operation(tx, actor.developerId);
+    });
+  }
+  company(actorId: string) {
+    return this.inCompany(actorId, (tx, id) =>
+      tx.developer.findUniqueOrThrow({ where: { id }, select: companySelect }),
+    );
+  }
+  saveCompany(actorId: string, value: unknown) {
+    const data = propertyInput(value, false);
+    return this.inCompany(actorId, async (tx, id) => {
+      await checkPublication(tx, 'developer', id, data);
+      return tx.developer.update({
+        where: { id },
+        data,
+        select: companySelect,
+      });
+    });
+  }
+  projects(actorId: string) {
+    return this.inCompany(actorId, (tx, developerId) =>
+      tx.project.findMany({
+        where: { developerId },
+        select: projectSelect,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      }),
+    );
+  }
+  private async project(
+    tx: Prisma.TransactionClient,
+    developerId: string,
+    id: string,
+  ) {
+    if (
+      !(await tx.project.findFirst({
+        where: { id, developerId },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+  }
+  buildings(actorId: string, projectId: string) {
+    return this.inCompany(actorId, async (tx, company) => {
+      await this.project(tx, company, projectId);
+      return tx.building.findMany({
+        where: { projectId, developerId: company },
+        select: buildingSelect,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      });
+    });
+  }
+  async saveBuilding(
+    actorId: string,
+    projectId: string,
+    value: unknown,
+    id?: string,
+  ) {
+    const { name, floorsCount } = buildingInput(value);
+    const data = { name, floorsCount };
+    try {
+      return await this.inCompany(actorId, async (tx, company) => {
+        await this.project(tx, company, projectId);
+        if (id) {
+          if (
+            !(await tx.building.findFirst({
+              where: { id, projectId, developerId: company },
+              select: { id: true },
+            }))
+          )
+            throw new NotFoundException();
+          // A reduction may not hide existing floors, including data prepared outside this UI.
+          if (
+            await tx.floor.findFirst({
+              where: { buildingId: id, number: { gt: data.floorsCount } },
+              select: { id: true },
+            })
+          )
+            throw new BadRequestException();
+          return tx.building.update({
+            where: { id },
+            data,
+            select: buildingSelect,
+          });
+        }
+        return tx.building.create({
+          data: { ...data, projectId, developerId: company },
+          select: buildingSelect,
+        });
+      });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      )
+        throw new ConflictException({ code: 'BUILDING_NAME_EXISTS' });
+      throw error;
+    }
+  }
+}

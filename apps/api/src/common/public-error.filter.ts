@@ -46,6 +46,34 @@ export class PublicErrorFilter implements ExceptionFilter {
       code = 'OWNER_TRANSFER_REQUIRED';
       message = 'Сначала передайте роль владельца другому пользователю';
     }
+    if (
+      status === 409 &&
+      exception instanceof HttpException &&
+      typeof exception.getResponse() === 'object' &&
+      (exception.getResponse() as { code?: string }).code ===
+        'BUILDING_NAME_EXISTS'
+    ) {
+      code = 'BUILDING_NAME_EXISTS';
+      message = 'Корпус с таким названием уже существует в этом ЖК';
+    }
+    if (
+      status === 409 &&
+      exception instanceof HttpException &&
+      typeof exception.getResponse() === 'object'
+    ) {
+      const photoMessages: Record<string, string> = {
+        PUBLICATION_INCOMPLETE:
+          'Для публикации добавьте фотографию и заполните обязательные поля. Для ЖК также требуется описание.',
+        PHOTO_LIMIT: 'Достигнут лимит фотографий: 10 для компании, 20 для ЖК.',
+        LAST_PUBLISHED_PHOTO:
+          'Сначала снимите объект с публикации, чтобы удалить последнюю фотографию.',
+      };
+      const photoCode = (exception.getResponse() as { code?: string }).code;
+      if (photoCode && photoMessages[photoCode]) {
+        code = photoCode;
+        message = photoMessages[photoCode];
+      }
+    }
     if (status === 429)
       host
         .switchToHttp()

@@ -13,6 +13,10 @@ class PublicErrorDetailsDto {
       'ACCOUNT_UNAVAILABLE',
       'TOO_MANY_ATTEMPTS',
       'OWNER_TRANSFER_REQUIRED',
+      'BUILDING_NAME_EXISTS',
+      'PUBLICATION_INCOMPLETE',
+      'PHOTO_LIMIT',
+      'LAST_PUBLISHED_PHOTO',
     ],
   })
   code!: string;

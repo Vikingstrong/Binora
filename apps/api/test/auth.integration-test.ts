@@ -208,7 +208,8 @@ it('enforces role/company, balance and unique Owner constraints even on direct w
     db.user.update({ where: { id: userId }, data: { role: 'OWNER' } }),
   ).rejects.toThrow();
 });
-it('Owner assigns/revokes Admin; sessions are revoked and Admin cannot cross companies', async () => {
+it('Owner assigns/revokes Admin; same session reflects current company and revocation', async () => {
+  cookie = getCookie(await mutation('login').send(credentials).expect(200));
   const ownerLogin = await mutation('login')
     .send({ ...credentials, email: `owner-${suffix}@example.test` })
     .expect(200);
@@ -221,8 +222,9 @@ it('Owner assigns/revokes Admin; sessions are revoked and Admin cannot cross com
       .set('Cookie', ownerCookie)
       .send({ developerId });
   await assign(ids.company).expect(200);
-  const login = await mutation('login').send(credentials).expect(200);
-  cookie = getCookie(login);
+  await me()
+    .expect(200)
+    .expect((res) => expect(res.body.role).toBe('ADMIN'));
   await request(app.getHttpServer())
     .get(`/auth/company/${ids.company}`)
     .set('Cookie', cookie)
@@ -231,11 +233,125 @@ it('Owner assigns/revokes Admin; sessions are revoked and Admin cannot cross com
     .get(`/auth/company/${ids.otherCompany}`)
     .set('Cookie', cookie)
     .expect(403);
+  await assign(ids.otherCompany).expect(200);
+  await request(app.getHttpServer())
+    .get(`/auth/company/${ids.company}`)
+    .set('Cookie', cookie)
+    .expect(403);
+  await request(app.getHttpServer())
+    .get(`/auth/company/${ids.otherCompany}`)
+    .set('Cookie', cookie)
+    .expect(200);
   await assign(null).expect(200);
-  await me().expect(401);
+  await me()
+    .expect(200)
+    .expect((res) => expect(res.body.role).toBe('MEMBER'));
+  await request(app.getHttpServer())
+    .get(`/auth/company/${ids.otherCompany}`)
+    .set('Cookie', cookie)
+    .expect(403);
   const updated = await db.user.findUniqueOrThrow({ where: { id: userId } });
   expect(updated.role).toBe('MEMBER');
   expect(updated.developerId).toBeNull();
+});
+it('Admin edits own company and buildings without crossing companies', async () => {
+  const projectId = randomUUID();
+  const foreignId = randomUUID();
+  let buildingId: string | undefined;
+  await db.project.createMany({
+    data: [
+      {
+        id: projectId,
+        developerId: ids.company,
+        name: 'Own project',
+        city: 'City',
+        address: 'Address',
+      },
+      {
+        id: foreignId,
+        developerId: ids.otherCompany,
+        name: 'Foreign project',
+        city: 'City',
+        address: 'Address',
+      },
+    ],
+  });
+  await db.user.update({
+    where: { id: userId },
+    data: { role: 'ADMIN', developerId: ids.company },
+  });
+  const adminGet = (path: string) =>
+    request(app.getHttpServer()).get(`/admin/${path}`).set('Cookie', cookie);
+  const adminWrite = (method: 'post' | 'put', path: string, data: object) =>
+    request(app.getHttpServer())
+      [method](`/admin/${path}`)
+      .set('Cookie', cookie)
+      .set('Origin', 'http://localhost:3000')
+      .set('X-Binora-Request', '1')
+      .send(data);
+  try {
+    await adminGet('projects')
+      .expect(200)
+      .expect((res) =>
+        expect(res.body.map((p: { id: string }) => p.id)).toEqual([projectId]),
+      );
+    await adminWrite('put', 'company', {
+      name: 'Updated company',
+      publicationStatus: 'DRAFT',
+    }).expect(200);
+    expect(
+      (await db.developer.findUniqueOrThrow({ where: { id: ids.company } }))
+        .name,
+    ).toBe('Updated company');
+    const created = await adminWrite(
+      'post',
+      `projects/${projectId}/buildings`,
+      { name: 'A', floorsCount: 10 },
+    ).expect(201);
+    buildingId = created.body.id;
+    expect(
+      (await db.building.findUniqueOrThrow({ where: { id: buildingId } }))
+        .developerId,
+    ).toBe(ids.company);
+    await adminWrite('post', `projects/${projectId}/buildings`, {
+      name: 'A',
+      floorsCount: 10,
+    }).expect(409);
+    await adminWrite('put', `projects/${projectId}/buildings/${buildingId}`, {
+      name: 'B',
+      floorsCount: 12,
+    }).expect(200);
+    await adminGet(`projects/${foreignId}/buildings`).expect(404);
+    await adminWrite('post', `projects/${foreignId}/buildings`, {
+      name: 'Foreign',
+      floorsCount: 5,
+    }).expect(404);
+    await db.floor.create({
+      data: { developerId: ids.company, buildingId: buildingId!, number: 10 },
+    });
+    await adminWrite('put', `projects/${projectId}/buildings/${buildingId}`, {
+      name: 'B',
+      floorsCount: 9,
+    }).expect(400);
+    await db.user.update({
+      where: { id: userId },
+      data: { role: 'MEMBER', developerId: null },
+    });
+    await adminGet('company').expect(403);
+    await me().expect(200);
+  } finally {
+    await db.user.update({
+      where: { id: userId },
+      data: { role: 'MEMBER', developerId: null },
+    });
+    if (buildingId) {
+      await db.floor.deleteMany({ where: { buildingId } });
+      await db.building.delete({ where: { id: buildingId } });
+    }
+    await db.project.deleteMany({
+      where: { id: { in: [projectId, foreignId] } },
+    });
+  }
 });
 it('atomically limits concurrent attempts and resets expired windows', async () => {
   const limiter = new AuthRateLimitService(db as PrismaService);
@@ -322,7 +438,7 @@ it('blocks deleting the sole Owner; transfers atomically to Admin and revokes bo
   await transfer(randomUUID()).expect(404);
   await transfer(ids.owner).expect(403);
   expect(await db.user.count({ where: { role: 'OWNER' } })).toBe(1);
-  // Assignment preserves the former Owner session and invalidates the target.
+  // Assignment preserves both sessions; transfer below still invalidates both.
   await request(app.getHttpServer())
     .put(`/auth/admins/${userId}`)
     .set('Origin', 'http://localhost:3000')

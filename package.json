@@ -18,7 +18,9 @@
     "db:generate": "pnpm --filter api db:generate",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
-    "test:integration": "pnpm --filter api test:integration"
+    "test:integration": "pnpm --filter api test:integration",
+    "auth:owner": "pnpm --filter api auth:owner",
+    "auth:cleanup": "pnpm --filter api auth:cleanup"
   },
   "devDependencies": {
     "turbo": "^2.11.10"

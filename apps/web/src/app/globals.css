@@ -62,133 +62,137 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.375rem;
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
-  --radius-3xl: var(--radius);
-  --radius-4xl: var(--radius);
-  --shadow-sm: 0 1px 2px rgb(var(--shadow-color) / 0.06);
-  --shadow-md: 0 4px 12px rgb(var(--shadow-color) / 0.1);
-  --shadow-lg: 0 8px 24px rgb(var(--shadow-color) / 0.12);
+
+  /* Softer, larger corners */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1.375rem;
+  --radius-3xl: 1.75rem;
+  --radius-4xl: 2rem;
+
+  /* Light shadows: cards are separated by shadow, not by borders */
+  --shadow-sm: 0 1px 2px rgb(var(--shadow-color) / 0.04);
+  --shadow-md: 0 4px 14px rgb(var(--shadow-color) / 0.06);
+  --shadow-lg: 0 12px 32px rgb(var(--shadow-color) / 0.08);
 }
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
-  --shadow-color: 21 27 32;
-  --background: #F3F5F7;
-  --foreground: #0F1B2D;
+  --radius: 0.875rem;
+  --shadow-color: 20 20 18;
+  --background: #F5F5F3;
+  --foreground: #1A1A19;
   --card: #FFFFFF;
-  --card-foreground: #0F1B2D;
+  --card-foreground: #1A1A19;
   --popover: #FFFFFF;
-  --popover-foreground: #0F1B2D;
+  --popover-foreground: #1A1A19;
   --field: #FFFFFF;
-  --field-foreground: #0F1B2D;
-  --primary: #0B7A6B;
-  --primary-foreground: #FFFFFF;
-  --primary-hover: #096859;
-  --primary-active: #07594E;
-  --primary-muted: #DDF1EE;
-  --primary-muted-foreground: #07594E;
-  --link: #0B7A6B;
-  --secondary: #E6EBF0;
-  --secondary-foreground: #0F1B2D;
-  --secondary-hover: #DDE5EC;
-  --muted: #E6EBF0;
-  --muted-foreground: #4A5868;
-  --accent: #E6EBF0;
-  --accent-foreground: #0F1B2D;
+  --field-foreground: #1A1A19;
+  --primary: #242422;
+  --primary-foreground: #FAFAF8;
+  --primary-hover: #353533;
+  --primary-active: #161615;
+  --primary-muted: #EAEAE7;
+  --primary-muted-foreground: #242422;
+  --link: #8F4A28;
+  --secondary: #EDEDEB;
+  --secondary-foreground: #1A1A19;
+  --secondary-hover: #E3E3E0;
+  --muted: #EDEDEB;
+  --muted-foreground: #62615C;
+  --accent: #EDEDEB;
+  --accent-foreground: #1A1A19;
   --destructive: #B42318;
   --destructive-foreground: #FFFFFF;
   --destructive-hover: #941F16;
-  --destructive-muted: #FEECE8;
-  --border: #D9DFE6;
-  --input: #808E9D;
-  --ring: #0B7A6B;
-  --overlay: #0F1B2D;
-  --placeholder: #DDE5EC;
-  --map-placeholder: #E6EBF0;
-  --footer: #0F1B2D;
-  --footer-foreground: #EDF2F7;
-  --available: #07594E;
-  --available-muted: #DDF1EE;
-  --reserved: #80510D;
-  --reserved-muted: #FFF2D8;
-  --sold: #4A5868;
-  --sold-muted: #E6EBF0;
-  --chart-1: #0B7A6B;
-  --chart-2: #486B95;
-  --chart-3: #8B611D;
-  --chart-4: #6F5C92;
-  --chart-5: #657568;
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #0F1B2D;
-  --sidebar-primary: #0B7A6B;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #E6EBF0;
-  --sidebar-accent-foreground: #0F1B2D;
-  --sidebar-border: #D9DFE6;
-  --sidebar-ring: #0B7A6B;
+  --destructive-muted: #FBEAE5;
+  --border: #E9E9E6;
+  --input: #8C8B85;
+  --ring: #8F4A28;
+  --overlay: #1A1A19;
+  --placeholder: #E3E3E0;
+  --map-placeholder: #EDEDEB;
+  --footer: #1A1A19;
+  --footer-foreground: #F0F0ED;
+  --available: #4A5D3A;
+  --available-muted: #E8ECDF;
+  --reserved: #7A5010;
+  --reserved-muted: #F6EDD6;
+  --sold: #62615C;
+  --sold-muted: #EAEAE7;
+  --chart-1: #8F4A28;
+  --chart-2: #4A5D3A;
+  --chart-3: #8A7A52;
+  --chart-4: #5B6B7A;
+  --chart-5: #6B5A4E;
+  --sidebar: #FAFAF8;
+  --sidebar-foreground: #1A1A19;
+  --sidebar-primary: #242422;
+  --sidebar-primary-foreground: #FAFAF8;
+  --sidebar-accent: #EDEDEB;
+  --sidebar-accent-foreground: #1A1A19;
+  --sidebar-border: #E9E9E6;
+  --sidebar-ring: #8F4A28;
 }
 
 .dark {
   color-scheme: dark;
   --shadow-color: 0 0 0;
-  --background: #0D1520;
-  --foreground: #EDF2F7;
-  --card: #142130;
-  --card-foreground: #EDF2F7;
-  --popover: #1B2B3B;
-  --popover-foreground: #EDF2F7;
-  --field: #1B2B3B;
-  --field-foreground: #EDF2F7;
-  --primary: #2DB6A3;
-  --primary-foreground: #e7edeb;
-  --primary-hover: #4BC8B6;
-  --primary-active: #6DD9CA;
-  --primary-muted: #153D38;
-  --primary-muted-foreground: #8DDFD2;
-  --link: #2DB6A3;
-  --secondary: #1B2B3B;
-  --secondary-foreground: #EDF2F7;
-  --secondary-hover: #263B4F;
-  --muted: #1B2B3B;
-  --muted-foreground: #A8B5C4;
-  --accent: #203142;
-  --accent-foreground: #EDF2F7;
+  --background: #121211;
+  --foreground: #EDEDEA;
+  --card: #1A1A19;
+  --card-foreground: #EDEDEA;
+  --popover: #222221;
+  --popover-foreground: #EDEDEA;
+  --field: #222221;
+  --field-foreground: #EDEDEA;
+  --primary: #ECECE8;
+  --primary-foreground: #1A1A19;
+  --primary-hover: #F8F8F5;
+  --primary-active: #D8D8D3;
+  --primary-muted: #2A2A28;
+  --primary-muted-foreground: #ECECE8;
+  --link: #D98B62;
+  --secondary: #222221;
+  --secondary-foreground: #EDEDEA;
+  --secondary-hover: #2C2C2A;
+  --muted: #222221;
+  --muted-foreground: #A8A8A2;
+  --accent: #272725;
+  --accent-foreground: #EDEDEA;
   --destructive: #FF9B91;
-  --destructive-foreground: #0D1520;
+  --destructive-foreground: #121211;
   --destructive-hover: #FFB0A8;
   --destructive-muted: #3A2224;
-  --border: #2B3C4E;
-  --input: #627A94;
-  --ring: #2DB6A3;
-  --overlay: #0D1520;
-  --placeholder: #203142;
-  --map-placeholder: #203142;
-  --footer: #080F18;
-  --footer-foreground: #EDF2F7;
-  --available: #8DDFD2;
-  --available-muted: #153D38;
-  --reserved: #F0CC85;
-  --reserved-muted: #392E1B;
-  --sold: #A8B5C4;
-  --sold-muted: #203142;
-  --chart-1: #2DB6A3;
-  --chart-2: #8AABD1;
-  --chart-3: #E3BF75;
-  --chart-4: #C0AED1;
-  --chart-5: #B0C7B8;
-  --sidebar: #142130;
-  --sidebar-foreground: #EDF2F7;
-  --sidebar-primary: #2DB6A3;
-  --sidebar-primary-foreground: #082620;
-  --sidebar-accent: #203142;
-  --sidebar-accent-foreground: #EDF2F7;
-  --sidebar-border: #2B3C4E;
-  --sidebar-ring: #2DB6A3;
+  --border: #262624;
+  --input: #74736D;
+  --ring: #D98B62;
+  --overlay: #121211;
+  --placeholder: #272725;
+  --map-placeholder: #272725;
+  --footer: #0C0C0B;
+  --footer-foreground: #EDEDEA;
+  --available: #B5C99A;
+  --available-muted: #252C1D;
+  --reserved: #E8C880;
+  --reserved-muted: #352D1A;
+  --sold: #A8A8A2;
+  --sold-muted: #272725;
+  --chart-1: #D98B62;
+  --chart-2: #A9BE8C;
+  --chart-3: #D4C08A;
+  --chart-4: #92A5B5;
+  --chart-5: #B8A596;
+  --sidebar: #1A1A19;
+  --sidebar-foreground: #EDEDEA;
+  --sidebar-primary: #ECECE8;
+  --sidebar-primary-foreground: #1A1A19;
+  --sidebar-accent: #272725;
+  --sidebar-accent-foreground: #EDEDEA;
+  --sidebar-border: #262624;
+  --sidebar-ring: #D98B62;
 }
 
 @utility page-container {
@@ -201,37 +205,39 @@
   @media (min-width: 64rem) { padding-inline: 2rem; }
 }
 
+/* Editorial, lighter headings */
 @utility type-hero {
   font-size: 2.25rem;
-  line-height: 1.1;
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  line-height: 1.05;
+  font-weight: 500;
+  letter-spacing: -0.04em;
 
-  @media (min-width: 64rem) { font-size: 3.75rem; }
+  @media (min-width: 64rem) { font-size: 4.5rem; }
 }
 
 @utility type-h1 {
   font-size: 1.875rem;
-  line-height: 1.2;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.03em;
 
-  @media (min-width: 64rem) { font-size: 2.5rem; }
+  @media (min-width: 64rem) { font-size: 2.75rem; }
 }
 
 @utility type-h2 {
   font-size: 1.625rem;
-  line-height: 1.25;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.025em;
 
-  @media (min-width: 64rem) { font-size: 2rem; }
+  @media (min-width: 64rem) { font-size: 2.125rem; }
 }
 
 @utility type-h3 {
   font-size: 1.25rem;
   line-height: 1.3;
-  font-weight: 700;
+  font-weight: 500;
+  letter-spacing: -0.01em;
 
   @media (min-width: 64rem) { font-size: 1.5rem; }
 }
@@ -239,8 +245,17 @@
 @utility type-price {
   font-size: 2rem;
   line-height: 1.2;
-  font-weight: 800;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* Small uppercase label above headings */
+@utility type-eyebrow {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 @layer base {
@@ -255,6 +270,12 @@
     outline-offset: 2px;
   }
   ::selection { background: var(--accent); color: var(--accent-foreground); }
+}
+
+/* Cards: no visible outline. Unlayered, so it wins over utility classes. */
+[data-slot="card"] {
+  border-color: transparent;
+  --tw-ring-shadow: 0 0 #0000;
 }
 
 @media (prefers-reduced-motion: reduce) {

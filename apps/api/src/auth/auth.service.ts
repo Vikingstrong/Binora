@@ -170,8 +170,7 @@ export class AuthService {
         data: { role: developerId ? 'ADMIN' : 'MEMBER', developerId },
       });
       if (!result.count) throw new ForbiddenException();
-      // Role changes invalidate existing sessions rather than retaining an old privilege context.
-      await tx.session.deleteMany({ where: { userId } });
+      // Sessions contain no role snapshot: authenticate reads current permissions from User.
       return tx.user.findUniqueOrThrow({
         where: { id: userId },
         select: userSelect,

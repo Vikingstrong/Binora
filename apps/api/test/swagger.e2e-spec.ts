@@ -85,8 +85,18 @@ describe('Swagger public contract', () => {
       '/',
     ]);
     expect(JSON.stringify(body)).not.toMatch(
-      /"geometry"|geometryVersion|DATABASE_URL|passwordHash|publicationStatus/,
+      /"geometry"|geometryVersion|DATABASE_URL|passwordHash/,
     );
+    expect(JSON.stringify(schema)).not.toContain('publicationStatus');
+    expect(
+      body.components.schemas.DeveloperDto.properties.publicationStatus.enum,
+    ).toEqual(['DRAFT', 'PUBLISHED']);
+    expect(body.paths['/owner/users'].get.security).toBeDefined();
+    expect(body.paths['/admin/company'].put.security).toBeDefined();
+    expect(
+      body.components.schemas.BuildingInputDto.properties.floorsCount.minimum,
+    ).toBe(1);
+    expect(body.paths['/admin/projects'].post).toBeUndefined();
     expect(body.paths['/auth/account'].delete.requestBody).toBeDefined();
     expect(body.paths['/auth/owner/transfer'].post.security).toBeDefined();
     expect(

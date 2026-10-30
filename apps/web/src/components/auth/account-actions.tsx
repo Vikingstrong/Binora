@@ -162,7 +162,10 @@ export function DeleteAccount({
   );
 }
 
-export function TransferOwnership() {
+export function TransferOwnership({
+  onPendingChange,
+  embedded = false,
+}: { onPendingChange?: (value: boolean) => void; embedded?: boolean } = {}) {
   const { accept } = useAuth();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -171,6 +174,7 @@ export function TransferOwnership() {
     if (pending) return;
     const data = new FormData(event.currentTarget);
     setPending(true);
+    onPendingChange?.(true);
     setError("");
     try {
       await authRequest("owner/transfer", "POST", {
@@ -184,11 +188,14 @@ export function TransferOwnership() {
       );
     } finally {
       setPending(false);
+      onPendingChange?.(false);
     }
   }
   return (
-    <section className="mt-8 rounded-xl border bg-card p-6">
-      <h2>Передача управления</h2>
+    <section
+      className={embedded ? "space-y-5" : "mt-8 rounded-xl border bg-card p-6"}
+    >
+      {!embedded && <h2>Передача управления</h2>}
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
         Владелец у Binora один. Выбранный пользователь получит эту роль, а вы
         станете обычным пользователем. Оба аккаунта выйдут из системы.

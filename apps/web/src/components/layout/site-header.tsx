@@ -61,9 +61,16 @@ function SignInButton() {
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const { state } = useAuth();
+  const links =
+    state.user?.role === "OWNER"
+      ? [...navigation, { label: "Кабинет Owner", href: "/owner" }]
+      : state.user?.role === "ADMIN"
+        ? [...navigation, { label: "Кабинет Admin", href: "/admin" }]
+        : navigation;
   return (
-    <header className="relative z-40 border-b bg-card md:fixed md:inset-x-6 md:top-5 md:mx-auto md:max-w-[76rem] lg:inset-x-8 md:rounded-full md:border md:bg-card/85 md:shadow-lg md:shadow-foreground/5 md:backdrop-blur-xl">
-      <div className="flex h-18 items-center justify-between gap-4 px-5 md:h-16 md:px-6">
+    <header className="relative z-40 border-b bg-card lg:fixed lg:top-5 lg:mx-auto lg:max-w-[76rem] lg:inset-x-8 lg:rounded-full lg:border lg:bg-card/85 lg:shadow-lg lg:shadow-foreground/5 lg:backdrop-blur-xl">
+      <div className="flex h-18 items-center justify-between gap-4 px-5 lg:h-16 lg:px-6">
         <Link
           href="/"
           aria-label="Binora — главная"
@@ -73,14 +80,14 @@ export function SiteHeader() {
         </Link>
         <nav
           aria-label="Основная навигация"
-          className="hidden items-center gap-1 rounded-full bg-secondary/60 p-1 md:flex"
+          className="hidden items-center gap-1 rounded-full bg-secondary/60 p-1 lg:flex"
         >
-          {navigation.map(({ label, href }) => (
+          {links.map(({ label, href }) => (
             <Link
               key={href}
               href={href}
               aria-current={pathname === href ? "page" : undefined}
-              className="rounded-full px-5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
+              className="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
             >
               {label}
             </Link>
@@ -88,7 +95,7 @@ export function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <ThemeSwitcher />
-          <div className="hidden md:block">
+          <div className="hidden lg:block">
             <SignInButton />
           </div>
           <Sheet>
@@ -97,7 +104,7 @@ export function SiteHeader() {
                 variant="ghost"
                 size="icon"
                 aria-label="Открыть меню"
-                className="md:hidden"
+                className="lg:hidden"
               >
                 <Menu aria-hidden="true" />
               </Button>
@@ -113,7 +120,7 @@ export function SiteHeader() {
                 aria-label="Мобильная навигация"
                 className="flex flex-col gap-2 px-4"
               >
-                {navigation.map(({ label, href }) => (
+                {links.map(({ label, href }) => (
                   <SheetClose asChild key={href}>
                     <Link
                       href={href}

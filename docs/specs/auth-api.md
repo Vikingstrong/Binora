@@ -12,7 +12,7 @@
 | POST /auth/owner/transfer | `{userId,password}` | 204, обе роли обновлены, сессии обоих отозваны | Действующий OWNER и его текущий пароль |
 | GET /auth/me | Session cookie | 200, CurrentUser | Активная неистёкшая сессия |
 | POST /auth/logout | JSON `{}` и необязательная cookie | 204, очистка cookie | Идемпотентно, в том числе гость |
-| PUT /auth/admins/:userId | `{ "developerId": "UUID" }` или null | 200, CurrentUser назначенного пользователя | Только OWNER; цель не OWNER; сессии цели отзываются |
+| PUT /auth/admins/:userId | `{ "developerId": "UUID" }` или null | 200, CurrentUser назначенного пользователя | Только OWNER; цель не OWNER; существующие сессии сохраняются; права меняются со следующего запроса |
 | GET /auth/company/:developerId | Session cookie | 200, `{id,name}` | OWNER либо ADMIN именно этой компании |
 
 CurrentUser: id UUID, email, role MEMBER/ADMIN/OWNER, developerId UUID|null, viewBalance целое ≥ 0. Форма Owner пока принимает UUID; это не готовый кабинет управления компаниями.

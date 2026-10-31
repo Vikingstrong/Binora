@@ -1,0 +1,228 @@
+import type { Response } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { randomUUID } from 'node:crypto';
+import { ImageProcessor, type ImageUpload } from '../media/image-processor.js';
+import { LocalPhotoStorage } from '../media/local-photo-storage.js';
+import {
+  Body,
+  Controller,
+  Delete,
+  Res,
+  Get,
+  Header,
+  Inject,
+  Param,
+  ParseIntPipe,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  AuthMutationGuard,
+  RequireRoles,
+  type AuthRequest,
+} from '../auth/auth.guards.js';
+import {
+  ApartmentInputDto,
+  FloorDto,
+  GenerateInputDto,
+  ManagedApartmentDto,
+  PlanDto,
+} from './inventory.dto.js';
+import { InventoryService } from './inventory.service.js';
+class PreviewDto extends ApartmentInputDto {
+  @ApiProperty() floor!: number;
+}
+@ApiTags('Inventory')
+@ApiCookieAuth('session')
+@Controller('admin/buildings/:buildingId')
+@UseGuards(AuthMutationGuard)
+@RequireRoles('ADMIN', 'OWNER')
+export class InventoryController {
+  constructor(
+    @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(ImageProcessor) private readonly images: ImageProcessor,
+    @Inject(LocalPhotoStorage) private readonly storage: LocalPhotoStorage,
+  ) {}
+  @Header('Cache-Control', 'no-store')
+  @Get('plans')
+  @ApiOkResponse({ type: [PlanDto] })
+  plans(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+  ) {
+    return this.inventory.plans(req.currentUser.id, b);
+  }
+  @Post('plans')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name', 'file'],
+      properties: {
+        name: { type: 'string', maxLength: 160 },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 1 },
+    }),
+  )
+  @ApiOkResponse({ type: PlanDto })
+  async plan(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Body('name') name: string,
+    @UploadedFile() file: ImageUpload,
+  ) {
+    await this.inventory.plans(req.currentUser.id, b);
+    const image = await this.images.process(file, {
+      maxBytes: 5 * 1024 * 1024,
+      minDimension: 100,
+      maxDimension: 2400,
+    });
+    const key = randomUUID() + '.webp';
+    await this.storage.put(key, image.data);
+    try {
+      return await this.inventory.createPlan(
+        req.currentUser.id,
+        b,
+        name ?? '',
+        '/api/media/drawings/' + key,
+      );
+    } catch (e) {
+      await this.storage.remove(key);
+      throw e;
+    }
+  }
+  @Get('photos/:id')
+  async image(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const key = await this.inventory.image(req.currentUser.id, b, id);
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(await this.storage.get(key));
+  }
+  @Delete('photos/:id')
+  @ApiOkResponse({
+    schema: { type: 'object', properties: { removed: { type: 'boolean' } } },
+  })
+  async removePhoto(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const key = await this.inventory.image(req.currentUser.id, b, id, true);
+    await this.storage.remove(key);
+    return { removed: true };
+  }
+  @Post('apartments/:id/photos')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
+    }),
+  )
+  @ApiOkResponse({
+    schema: { type: 'object', properties: { id: { type: 'string' } } },
+  })
+  async photo(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: ImageUpload,
+  ) {
+    await this.inventory.plans(req.currentUser.id, b);
+    const image = await this.images.process(file, {
+      maxBytes: 5 * 1024 * 1024,
+      minDimension: 100,
+      maxDimension: 2400,
+    });
+    const key = randomUUID() + '.webp';
+    await this.storage.put(key, image.data);
+    try {
+      return await this.inventory.photo(req.currentUser.id, b, id, key);
+    } catch (e) {
+      await this.storage.remove(key);
+      throw e;
+    }
+  }
+  @Header('Cache-Control', 'no-store')
+  @Get('floors')
+  @ApiOkResponse({ type: [FloorDto] })
+  floors(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+  ) {
+    return this.inventory.floors(req.currentUser.id, b);
+  }
+  @Post('floors/:floor/apartments')
+  @ApiBody({ type: ApartmentInputDto })
+  @ApiOkResponse({ type: ManagedApartmentDto })
+  create(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('floor', ParseIntPipe) f: number,
+    @Body() data: unknown,
+  ) {
+    return this.inventory.save(req.currentUser.id, b, f, data);
+  }
+  @Put('floors/:floor/apartments/:id')
+  @ApiBody({ type: ApartmentInputDto })
+  @ApiOkResponse({ type: ManagedApartmentDto })
+  update(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('floor', ParseIntPipe) f: number,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() data: unknown,
+  ) {
+    return this.inventory.save(req.currentUser.id, b, f, data, id);
+  }
+  @Post('preview')
+  @ApiBody({ type: GenerateInputDto })
+  @ApiOkResponse({ type: [PreviewDto] })
+  preview(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Body() data: unknown,
+  ) {
+    return this.inventory.generate(req.currentUser.id, b, data, true);
+  }
+  @Post('generate')
+  @ApiBody({ type: GenerateInputDto })
+  @ApiOkResponse({ type: [PreviewDto] })
+  generate(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Body() data: unknown,
+  ) {
+    return this.inventory.generate(req.currentUser.id, b, data, false);
+  }
+}

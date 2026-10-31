@@ -5,3 +5,5 @@ export const GET = (
 ) => proxy(request, context, "admin");
 export const POST = GET;
 export const PUT = GET;
+
+export const DELETE = GET;

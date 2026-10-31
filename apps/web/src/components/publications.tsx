@@ -1,4 +1,5 @@
 import "server-only";
+import { ProjectDescription } from "./project-description";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -334,9 +335,7 @@ function ProjectPage({ project }: { project: Project }) {
       {project.description?.trim() && (
         <section className="max-w-3xl space-y-4">
           <h2>Описание проекта</h2>
-          <p className="whitespace-pre-wrap break-words leading-8 text-muted-foreground">
-            {project.description}
-          </p>
+          <ProjectDescription key={project.id} text={project.description} />
         </section>
       )}
     </div>

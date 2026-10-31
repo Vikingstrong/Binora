@@ -37,6 +37,8 @@ class PublicDeveloperDto {
 }
 
 export class PublicApartmentDto {
+  @ApiProperty() description!: string;
+  @ApiProperty({ type: [String] }) photos!: string[];
   @ApiProperty({
     type: String,
     format: 'uuid',
@@ -45,7 +47,7 @@ export class PublicApartmentDto {
   id!: string;
   @ApiProperty({ type: String, example: '24' })
   number!: string;
-  @ApiProperty({ type: Number, example: 2, minimum: 1 })
+  @ApiProperty({ type: Number, example: 2, minimum: 0 })
   rooms!: number;
   @ApiProperty({
     type: String,

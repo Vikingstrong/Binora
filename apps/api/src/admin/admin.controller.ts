@@ -95,6 +95,7 @@ export class AdminController {
   ) {
     return this.admin.saveConstruction(req.currentUser.id, project, data);
   }
+  @RequireRoles('ADMIN', 'OWNER')
   @Get('projects/:projectId/buildings')
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: [BuildingDto] })
@@ -104,6 +105,7 @@ export class AdminController {
   ) {
     return this.admin.buildings(req.currentUser.id, project);
   }
+  @RequireRoles('ADMIN', 'OWNER')
   @Post('projects/:projectId/buildings')
   @Header('Cache-Control', 'no-store')
   @ApiBody({ type: BuildingInputDto })
@@ -115,6 +117,7 @@ export class AdminController {
   ) {
     return this.admin.saveBuilding(req.currentUser.id, project, data);
   }
+  @RequireRoles('ADMIN', 'OWNER')
   @Put('projects/:projectId/buildings/:id')
   @Header('Cache-Control', 'no-store')
   @ApiBody({ type: BuildingInputDto })

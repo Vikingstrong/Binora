@@ -337,11 +337,16 @@ function ProjectPage({ project }: { project: Project }) {
               О компании и её проектах
             </Link>
           </div>
-          {(project.developer.phone || project.developer.whatsapp) && (
+          {
             <div
               className="space-y-3 border-t pt-5"
               aria-label="Связаться с застройщиком"
             >
+              <Button asChild size="lg" variant="outline" className="w-full">
+                <Link href={`/messages?project=${project.id}`}>
+                  Написать в личку
+                </Link>
+              </Button>
               {project.developer.whatsapp && (
                 <Button
                   asChild
@@ -365,7 +370,7 @@ function ProjectPage({ project }: { project: Project }) {
                 </Button>
               )}
             </div>
-          )}
+          }
         </aside>
       </div>
       {project.description?.trim() && (

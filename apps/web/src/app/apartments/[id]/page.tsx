@@ -1,3 +1,4 @@
+import { ApartmentMessageButton } from "@/components/messages/apartment-message-button";
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
@@ -45,6 +46,7 @@ async function ApartmentDetails({ params }: { params: Promise<{ id: string }> })
           <div><dt className="text-sm text-muted-foreground">Этаж</dt><dd className="font-semibold">{apartment.floor} из {apartment.building.floorsCount}</dd></div>
           <div><dt className="text-sm text-muted-foreground">Корпус</dt><dd className="font-semibold">{apartment.building.name}</dd></div>
         </dl>
+        <ApartmentMessageButton apartmentId={apartment.id} />
         <div className="space-y-2"><Button disabled>3D пока недоступно</Button><p className="text-sm text-muted-foreground">{apartment.has3d ? 'Просмотр в 3D будет подключён позже.' : 'Для этой планировки ещё не подготовлена 3D-геометрия.'}</p></div>
       </section>
     </div>

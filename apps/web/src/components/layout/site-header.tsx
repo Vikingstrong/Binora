@@ -62,12 +62,15 @@ function SignInButton() {
 export function SiteHeader() {
   const pathname = usePathname();
   const { state } = useAuth();
-  const links =
+  const roleLinks =
     state.user?.role === "OWNER"
       ? [...navigation, { label: "Кабинет", href: "/owner/companies" }]
       : state.user?.role === "ADMIN"
         ? [...navigation, { label: "Кабинет", href: "/admin/company" }]
         : navigation;
+  const links = state.user
+    ? [...roleLinks, { label: "Сообщения", href: "/messages" }]
+    : roleLinks;
   return (
     <header className="relative z-40 border-b bg-card lg:fixed lg:top-5 lg:mx-auto lg:max-w-[76rem] lg:inset-x-8 lg:rounded-full lg:border lg:bg-card/85 lg:shadow-lg lg:shadow-foreground/5 lg:backdrop-blur-xl">
       <div className="flex h-18 items-center justify-between gap-4 px-5 lg:h-16 lg:px-6">

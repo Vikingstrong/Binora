@@ -1,3 +1,4 @@
+import { MessagesModule } from './messages/messages.module.js';
 import { MediaModule } from './media/media.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { OwnerModule } from './owner/owner.module.js';
@@ -18,6 +19,7 @@ import { AppService } from './app.service.js';
     OwnerModule,
     AdminModule,
     MediaModule,
+    MessagesModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_FILTER, useClass: PublicErrorFilter }],

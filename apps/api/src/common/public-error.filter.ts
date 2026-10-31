@@ -62,6 +62,11 @@ export class PublicErrorFilter implements ExceptionFilter {
       typeof exception.getResponse() === 'object'
     ) {
       const photoMessages: Record<string, string> = {
+        NO_MESSAGE_ADMIN:
+          'У компании пока нет администратора для переписки. Попробуйте позвонить или написать в WhatsApp.',
+        CHAT_ASSIGNED: 'Переписку уже взял другой администратор.',
+        MESSAGE_KEY_CONFLICT:
+          'Сообщение с этим ключом уже отправлено. Обновите переписку.',
         APARTMENT_NUMBER_EXISTS:
           'Номер квартиры уже занят в корпусе. Измените номер или начало нумерации.',
         PUBLICATION_INCOMPLETE:
@@ -76,6 +81,16 @@ export class PublicErrorFilter implements ExceptionFilter {
         code = photoCode;
         message = photoMessages[photoCode];
       }
+    }
+    if (
+      status === 429 &&
+      exception instanceof HttpException &&
+      (exception.getResponse() as { code?: string }).code ===
+        'MESSAGE_RATE_LIMIT'
+    ) {
+      code = 'MESSAGE_RATE_LIMIT';
+      message =
+        'Слишком много сообщений или новых обращений. Попробуйте позже.';
     }
     if (status === 429)
       host

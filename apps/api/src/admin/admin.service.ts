@@ -3,17 +3,19 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { propertyInput } from '../owner/owner.dto.js';
+import { propertyInput, constructionInput } from '../owner/owner.dto.js';
 import { buildingInput } from './admin.dto.js';
 const companySelect = {
   id: true,
   name: true,
+  description: true,
   publicationStatus: true,
 } as const;
 const projectSelect = {
@@ -22,6 +24,8 @@ const projectSelect = {
   city: true,
   address: true,
   description: true,
+  constructionStatus: true,
+  completionYear: true,
 } as const;
 const buildingSelect = {
   id: true,
@@ -72,6 +76,23 @@ export class AdminService {
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
       }),
     );
+  }
+  saveConstruction(actorId: string, projectId: string, value: unknown) {
+    const data = constructionInput(value);
+    return this.inCompany(actorId, async (tx, developerId) => {
+      await this.project(tx, developerId, projectId);
+      const current = await tx.project.findUniqueOrThrow({
+        where: { id: projectId },
+        select: { publicationStatus: true },
+      });
+      if (current.publicationStatus === 'PUBLISHED' && !data.constructionStatus)
+        throw new HttpException({ code: 'PUBLICATION_INCOMPLETE' }, 409);
+      return tx.project.update({
+        where: { id: projectId },
+        data,
+        select: projectSelect,
+      });
+    });
   }
   private async project(
     tx: Prisma.TransactionClient,

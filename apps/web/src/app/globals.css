@@ -269,7 +269,7 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  ::selection { background: var(--accent); color: var(--accent-foreground); }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
 }
 
 /* Cards: no visible outline. Unlayered, so it wins over utility classes. */

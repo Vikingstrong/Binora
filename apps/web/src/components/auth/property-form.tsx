@@ -3,21 +3,26 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-export type Company = { id: string; name: string; publicationStatus: string };
-export type Project = Company & {
-  developerId: string;
-  city: string;
-  address: string;
+  ConstructionFields,
+  constructionFormData,
+  type ConstructionData,
+} from "../dashboard/construction-fields";
+import { Textarea } from "@/components/ui/textarea";
+export type Company = {
+  id: string;
+  name: string;
   description: string;
+  publicationStatus: string;
 };
+export type PropertyData = Record<string, string | number | null>;
+export type Project = Company &
+  ConstructionData & {
+    developerId: string;
+    city: string;
+    address: string;
+    description: string;
+  };
 export function PropertyForm({
   item,
   project = false,
@@ -25,18 +30,22 @@ export function PropertyForm({
   cancel,
   onPendingChange,
   embedded = false,
+  onDirtyChange,
+  cancelLabel = "Отмена",
 }: {
   item?: Company | Project;
   project?: boolean;
-  save: (data: Record<string, string>) => Promise<void>;
+  save: (data: PropertyData) => Promise<void>;
   cancel: () => void;
   onPendingChange?: (pending: boolean) => void;
   embedded?: boolean;
+  onDirtyChange?: (value: boolean) => void;
+  cancelLabel?: string;
 }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [status, setStatus] = useState(item?.publicationStatus ?? "DRAFT");
+  const status = item?.publicationStatus ?? "DRAFT";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -48,8 +57,13 @@ export function PropertyForm({
     setError("");
     setMessage("");
     try {
-      await save({ ...data, publicationStatus: status });
+      await save({
+        ...data,
+        ...(project ? constructionFormData(data) : {}),
+        publicationStatus: status,
+      });
       setMessage("Изменения сохранены.");
+      onDirtyChange?.(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить");
     } finally {
@@ -60,6 +74,10 @@ export function PropertyForm({
   return (
     <form
       onSubmit={submit}
+      onChange={() => {
+        onDirtyChange?.(true);
+        setMessage("");
+      }}
       className={
         embedded ? "space-y-5" : "space-y-4 rounded-xl border bg-card p-5"
       }
@@ -69,7 +87,7 @@ export function PropertyForm({
           {item ? "Редактирование" : "Создание"} {project ? "ЖК" : "компании"}
         </h3>
       )}
-      <fieldset disabled={pending} className="space-y-4">
+      <fieldset disabled={pending} className="min-w-0 space-y-4">
         <div className="space-y-2">
           <Label htmlFor="property-name">Название</Label>
           <Input
@@ -99,6 +117,13 @@ export function PropertyForm({
                 />
               </div>
             ))}
+            <ConstructionFields
+              initial={item as Project | undefined}
+              onChange={() => {
+                onDirtyChange?.(true);
+                setMessage("");
+              }}
+            />
             <div className="space-y-2">
               <Label htmlFor="property-description">Описание</Label>
               <Textarea
@@ -111,23 +136,24 @@ export function PropertyForm({
             </div>
           </>
         )}
-        <div className="space-y-2">
-          <Label htmlFor="property-status">Публикация</Label>
-          <Select value={status} onValueChange={setStatus} disabled={!item}>
-            <SelectTrigger id="property-status">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="DRAFT">Черновик</SelectItem>
-              <SelectItem value="PUBLISHED">Опубликовано</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {item
-            ? "Для публикации добавьте хотя бы одну фотографию. Для ЖК также заполните описание. Снятие компании с публикации скрывает её ЖК и фотографии от посетителей."
-            : "Сначала создайте черновик, затем добавьте фотографии и опубликуйте объект."}
-        </p>
+        {!project && (
+          <div className="space-y-2">
+            <Label htmlFor="company-description">О компании</Label>
+            <Textarea
+              id="company-description"
+              name="description"
+              maxLength={5000}
+              defaultValue={item?.description}
+              placeholder="Расскажите о компании и её подходе к строительству"
+            />
+          </div>
+        )}
+        {!item && (
+          <p className="text-sm text-muted-foreground">
+            Сохраним черновик. Затем можно добавить фотографии и опубликовать
+            объект.
+          </p>
+        )}
         <p
           role="alert"
           tabIndex={-1}
@@ -141,12 +167,16 @@ export function PropertyForm({
         <p role="status" className="text-sm">
           {message}
         </p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button aria-busy={pending}>
-            {pending ? "Сохраняем…" : "Сохранить"}
+            {pending
+              ? "Сохраняем…"
+              : item
+                ? "Сохранить изменения"
+                : "Создать черновик"}
           </Button>
           <Button type="button" variant="outline" onClick={cancel}>
-            Отмена
+            {cancelLabel}
           </Button>
         </div>
       </fieldset>

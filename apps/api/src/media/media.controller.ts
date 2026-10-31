@@ -1,3 +1,6 @@
+import { LogoService } from './logo.service.js';
+import { LogoDto, CompanyProfileDto } from './logo.dto.js';
+import type { ImageUpload } from './image-processor.js';
 import {
   Body,
   Controller,
@@ -23,6 +26,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBody,
+  ApiOperation,
   ApiConsumes,
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -52,7 +56,11 @@ export class MediaMutationGuard implements CanActivate {
       req.headers.origin !== this.settings.origin ||
       req.headers['x-binora-request'] !== '1' ||
       !req.is(
-        req.method === 'POST' ? 'multipart/form-data' : 'application/json',
+        req.method === 'POST' ||
+          (req.method === 'PUT' &&
+            (req.path.endsWith('/logo') || req.path.endsWith('/profile')))
+          ? 'multipart/form-data'
+          : 'application/json',
       )
     )
       throw new ForbiddenException();
@@ -95,8 +103,188 @@ export class MediaMutationGuard implements CanActivate {
 export class MediaController {
   constructor(
     @Inject(MediaService) private readonly media: MediaService,
+    @Inject(LogoService) private readonly logos: LogoService,
     @Inject(AuthSettings) private readonly settings: AuthSettings,
   ) {}
+  @Get('developers/:id/logo')
+  @RequireRoles('OWNER', 'ADMIN')
+  @ApiCookieAuth('session')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({
+    schema: {
+      nullable: true,
+      allOf: [{ $ref: '#/components/schemas/LogoDto' }],
+    },
+  })
+  async logo(
+    @Req() req: AuthRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.json(await this.logos.metadata(req.currentUser.id, id));
+  }
+  @Post('developers/:id/logo')
+  @ApiTags('Company logos')
+  @ApiOperation({
+    summary: 'Добавить первый логотип компании',
+    description:
+      'multipart/form-data: file (обязательно), altText (необязательно). Повторное создание — 409 LOGO_EXISTS.',
+  })
+  @ApiResponse({
+    status: 409,
+    type: PublicErrorDto,
+    description: 'LOGO_EXISTS: используйте PUT для замены',
+  })
+  @ApiResponse({
+    status: 413,
+    type: PublicErrorDto,
+    description: 'Логотип больше 2 МиБ',
+  })
+  @RequireRoles('OWNER', 'ADMIN')
+  @ApiCookieAuth('session')
+  @Header('Cache-Control', 'no-store')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        altText: { type: 'string', maxLength: 160 },
+      },
+    },
+  })
+  @ApiCreatedResponse({
+    type: LogoDto,
+    description:
+      'Первый логотип создан. Если логотип уже есть — 409 LOGO_EXISTS.',
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 2 * 1024 * 1024,
+        files: 1,
+        fields: 1,
+        parts: 2,
+        fieldSize: 1000,
+      },
+    }),
+  )
+  createLogo(
+    @Req() req: AuthRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: ImageUpload | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.logos.save(req.currentUser.id, id, file, body, false);
+  }
+  @Put('developers/:id/logo')
+  @ApiTags('Company logos')
+  @ApiOperation({
+    summary: 'Заменить логотип компании',
+    description:
+      'multipart/form-data: file (обязательно), altText (необязательно). Если логотипа ещё нет — 404; сначала используйте POST.',
+  })
+  @ApiResponse({
+    status: 413,
+    type: PublicErrorDto,
+    description: 'Логотип больше 2 МиБ',
+  })
+  @RequireRoles('OWNER', 'ADMIN')
+  @ApiCookieAuth('session')
+  @Header('Cache-Control', 'no-store')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        altText: { type: 'string', maxLength: 160 },
+      },
+    },
+  })
+  @ApiOkResponse({
+    type: LogoDto,
+    description: 'Логотип заменён. Если логотипа ещё нет — 404.',
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 2 * 1024 * 1024,
+        files: 1,
+        fields: 1,
+        parts: 2,
+        fieldSize: 1000,
+      },
+    }),
+  )
+  replaceLogo(
+    @Req() req: AuthRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: ImageUpload | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.logos.save(req.currentUser.id, id, file, body, true);
+  }
+  @Put('developers/:id/profile')
+  @ApiTags('Company logos')
+  @ApiOperation({
+    summary: 'Сохранить название, описание и логотип компании одной операцией',
+  })
+  @RequireRoles('OWNER', 'ADMIN')
+  @ApiCookieAuth('session')
+  @Header('Cache-Control', 'no-store')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name', 'description'],
+      properties: {
+        name: { type: 'string', maxLength: 160 },
+        description: { type: 'string', maxLength: 5000 },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOkResponse({ type: CompanyProfileDto })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 2 * 1024 * 1024,
+        files: 1,
+        fields: 2,
+        parts: 3,
+        fieldSize: 20000,
+      },
+    }),
+  )
+  saveProfile(
+    @Req() req: AuthRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: ImageUpload | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.logos.saveProfile(req.currentUser.id, id, file, body);
+  }
+  @Get('logos/:id')
+  @ApiProduces('image/webp')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  async logoImage(
+    @Req() req: AuthRequest,
+    @Res() res: Response,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const data = await this.logos.image(
+      id,
+      sessionToken(req, this.settings.cookieName),
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'image/webp');
+    res.send(data);
+  }
   @Get('developers/:id')
   @RequireRoles('OWNER', 'ADMIN')
   @ApiCookieAuth('session')

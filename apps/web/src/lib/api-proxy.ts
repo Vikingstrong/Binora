@@ -15,12 +15,18 @@ const ownerAllowed: Record<string, RegExp> = {
 const adminAllowed: Record<string, RegExp> = {
   GET: new RegExp(`^(company|projects|projects/${uuid}/buildings)$`),
   POST: new RegExp(`^projects/${uuid}/buildings$`),
-  PUT: new RegExp(`^(company|projects/${uuid}/buildings/${uuid})$`),
+  PUT: new RegExp(
+    `^(company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
+  ),
 };
 const mediaAllowed: Record<string, RegExp> = {
-  GET: new RegExp(`^(${uuid}|(developers|projects)/${uuid})$`),
-  POST: new RegExp(`^(developers|projects)/${uuid}$`),
-  PUT: new RegExp(`^${uuid}/cover$`),
+  GET: new RegExp(
+    `^(${uuid}|logos/${uuid}|developers/${uuid}/logo|(developers|projects)/${uuid})$`,
+  ),
+  POST: new RegExp(
+    `^((developers|projects)/${uuid}|developers/${uuid}/logo)$`,
+  ),
+  PUT: new RegExp(`^(${uuid}/cover|developers/${uuid}/(logo|profile))$`),
   DELETE: new RegExp(`^${uuid}$`),
 };
 const publicationsAllowed: Record<string, RegExp> = {
@@ -91,7 +97,11 @@ export async function proxy(
     )
       return fail(503, "UNAVAILABLE", "Сервис временно недоступен");
     const mutating = request.method !== "GET";
-    const multipart = namespace === "media" && request.method === "POST";
+    const multipart =
+      namespace === "media" &&
+      (request.method === "POST" ||
+        (request.method === "PUT" &&
+          (path.endsWith("/logo") || path.endsWith("/profile"))));
     const requestType = request.headers.get("content-type") ?? "";
     if (
       mutating &&

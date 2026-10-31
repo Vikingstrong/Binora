@@ -83,7 +83,7 @@ export function setupSwagger(
         ) {
           request.headers['X-Binora-Request'] = '1';
           const upload =
-            request.method.toUpperCase() === 'POST' &&
+            ['POST', 'PUT'].includes(request.method.toUpperCase()) &&
             /\/media\/(developers|projects)\//.test(request.url);
           if (!upload) {
             request.headers['Content-Type'] = 'application/json';

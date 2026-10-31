@@ -64,9 +64,9 @@ export function SiteHeader() {
   const { state } = useAuth();
   const links =
     state.user?.role === "OWNER"
-      ? [...navigation, { label: "Кабинет Owner", href: "/owner" }]
+      ? [...navigation, { label: "Кабинет", href: "/owner/companies" }]
       : state.user?.role === "ADMIN"
-        ? [...navigation, { label: "Кабинет Admin", href: "/admin" }]
+        ? [...navigation, { label: "Кабинет", href: "/admin/company" }]
         : navigation;
   return (
     <header className="relative z-40 border-b bg-card lg:fixed lg:top-5 lg:mx-auto lg:max-w-[76rem] lg:inset-x-8 lg:rounded-full lg:border lg:bg-card/85 lg:shadow-lg lg:shadow-foreground/5 lg:backdrop-blur-xl">
@@ -86,7 +86,13 @@ export function SiteHeader() {
             <Link
               key={href}
               href={href}
-              aria-current={pathname === href ? "page" : undefined}
+              aria-current={
+                pathname === href ||
+                (href.startsWith("/owner") && pathname.startsWith("/owner")) ||
+                (href.startsWith("/admin") && pathname.startsWith("/admin"))
+                  ? "page"
+                  : undefined
+              }
               className="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
             >
               {label}
@@ -124,7 +130,15 @@ export function SiteHeader() {
                   <SheetClose asChild key={href}>
                     <Link
                       href={href}
-                      aria-current={pathname === href ? "page" : undefined}
+                      aria-current={
+                        pathname === href ||
+                        (href.startsWith("/owner") &&
+                          pathname.startsWith("/owner")) ||
+                        (href.startsWith("/admin") &&
+                          pathname.startsWith("/admin"))
+                          ? "page"
+                          : undefined
+                      }
                       className="rounded-lg px-3 py-3 font-semibold hover:bg-accent aria-[current=page]:bg-accent"
                     >
                       {label}

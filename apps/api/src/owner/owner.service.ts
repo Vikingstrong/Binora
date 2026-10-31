@@ -5,6 +5,7 @@ import { propertyInput } from './owner.dto.js';
 const developerSelect = {
   id: true,
   name: true,
+  description: true,
   publicationStatus: true,
 } as const;
 const projectSelect = {
@@ -13,6 +14,8 @@ const projectSelect = {
   city: true,
   address: true,
   description: true,
+  constructionStatus: true,
+  completionYear: true,
 } as const;
 @Injectable()
 export class OwnerService {
@@ -90,6 +93,8 @@ export class OwnerService {
       city: parsed.city,
       address: parsed.address,
       description: parsed.description,
+      constructionStatus: parsed.constructionStatus,
+      completionYear: parsed.completionYear,
     };
     await this.company(developerId);
     if (!id) {

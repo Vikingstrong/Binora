@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PublicPage } from "@/components/layout/public-page";
 import { Publications } from "@/components/publications";
@@ -15,7 +16,9 @@ export default function Page() {
             Компании и жилые комплексы, опубликованные на Binora.
           </p>
         </div>
-        <Publications mode="catalog" />
+        <Suspense fallback={<p role="status">Загружаем каталог…</p>}>
+          <Publications mode="catalog" />
+        </Suspense>
       </section>
     </PublicPage>
   );

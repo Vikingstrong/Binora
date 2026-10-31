@@ -1,4 +1,5 @@
 "use client";
+import { ContactInput } from "./contact-input";
 import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Company } from "../auth/property-form";
@@ -62,7 +63,7 @@ function Editor({
       save(result);
       setPreview(null);
       onDirtyChange(false);
-      setMessage("Название, описание и логотип сохранены.");
+      setMessage("Данные компании и контакты сохранены.");
       const input = form.elements.namedItem("file");
       if (input instanceof HTMLInputElement) input.value = "";
     } catch (e) {
@@ -153,6 +154,17 @@ function Editor({
             placeholder="Расскажите о компании и её подходе к строительству"
           />
         </div>
+        <section className="space-y-4 border-t pt-5">
+          <h3 className="text-lg">Контакты для покупателей</h3>
+          <p className="text-sm text-muted-foreground">
+            Выберите страну и введите номер без кода страны. Пустое поле
+            скрывает соответствующую кнопку на страницах ЖК.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ContactInput name="phone" label="Телефон" initial={item.phone} />
+            <ContactInput name="whatsapp" label="WhatsApp" initial={item.whatsapp} />
+          </div>
+        </section>
         <p
           role="alert"
           tabIndex={-1}

@@ -1,4 +1,5 @@
 import "server-only";
+import { Button } from "./ui/button";
 import { ProjectDescription } from "./project-description";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,7 +20,13 @@ type Project = Omit<Company, "logo"> &
   ConstructionData & {
     city: string;
     address: string;
-    developer: { id: string; name: string; logo: CompanyLogo | null };
+    developer: {
+      id: string;
+      name: string;
+      logo: CompanyLogo | null;
+      phone: string | null;
+      whatsapp: string | null;
+    };
   };
 async function get<T>(path: string): Promise<T> {
   const origin = new URL(
@@ -330,6 +337,35 @@ function ProjectPage({ project }: { project: Project }) {
               О компании и её проектах
             </Link>
           </div>
+          {(project.developer.phone || project.developer.whatsapp) && (
+            <div
+              className="space-y-3 border-t pt-5"
+              aria-label="Связаться с застройщиком"
+            >
+              {project.developer.whatsapp && (
+                <Button
+                  asChild
+                  size="lg"
+                  className="w-full bg-whatsapp text-whatsapp-foreground hover:bg-whatsapp-hover active:bg-whatsapp-hover"
+                >
+                  <a
+                    href={`https://wa.me/${project.developer.whatsapp.replace(/\D/g, "")}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Написать в WhatsApp
+                  </a>
+                </Button>
+              )}
+              {project.developer.phone && (
+                <Button asChild size="lg" className="w-full">
+                  <a href={`tel:${project.developer.phone}`}>
+                    Позвонить · {project.developer.phone}
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
         </aside>
       </div>
       {project.description?.trim() && (

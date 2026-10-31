@@ -48,7 +48,15 @@ const projectSelect = {
   description: true,
   constructionStatus: true,
   completionYear: true,
-  developer: { select: { id: true, name: true, logo: { select: logoSelect } } },
+  developer: {
+    select: {
+      phone: true,
+      whatsapp: true,
+      id: true,
+      name: true,
+      logo: { select: logoSelect },
+    },
+  },
   photos,
 } as const;
 const photoDto = (p: {
@@ -66,6 +74,8 @@ export class PublicDeveloperDto {
   @ApiProperty({ type: LogoDto, nullable: true }) logo!: LogoDto | null;
 }
 class DeveloperSummaryDto {
+  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
+  @ApiProperty({ type: String, nullable: true }) whatsapp!: string | null;
   @ApiProperty({ type: LogoDto, nullable: true }) logo!: LogoDto | null;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;

@@ -10,6 +10,8 @@ import {
 } from "../dashboard/construction-fields";
 import { Textarea } from "@/components/ui/textarea";
 export type Company = {
+  phone?: string | null;
+  whatsapp?: string | null;
   id: string;
   name: string;
   description: string;

@@ -13,24 +13,29 @@ const ownerAllowed: Record<string, RegExp> = {
   PUT: new RegExp(`^developers/${uuid}(/projects/${uuid})?$`),
 };
 const adminAllowed: Record<string, RegExp> = {
-  GET: new RegExp(`^(company|projects|projects/${uuid}/buildings)$`),
-  POST: new RegExp(`^projects/${uuid}/buildings$`),
+  DELETE: new RegExp(`^buildings/${uuid}/photos/${uuid}$`),
+  GET: new RegExp(
+    `^(buildings/${uuid}/(floors|plans|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
+  ),
+  POST: new RegExp(
+    `^(projects/${uuid}/buildings|buildings/${uuid}/(preview|generate|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,
+  ),
   PUT: new RegExp(
-    `^(company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
+    `^(buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
   ),
 };
 const mediaAllowed: Record<string, RegExp> = {
   GET: new RegExp(
-    `^(${uuid}|logos/${uuid}|developers/${uuid}/logo|(developers|projects)/${uuid})$`,
+    `^(drawings/${uuid}\\.webp|apartment-photos/${uuid}|${uuid}|logos/${uuid}|developers/${uuid}/logo|(developers|projects)/${uuid})$`,
   ),
-  POST: new RegExp(
-    `^((developers|projects)/${uuid}|developers/${uuid}/logo)$`,
-  ),
+  POST: new RegExp(`^((developers|projects)/${uuid}|developers/${uuid}/logo)$`),
   PUT: new RegExp(`^(${uuid}/cover|developers/${uuid}/(logo|profile))$`),
   DELETE: new RegExp(`^${uuid}$`),
 };
 const publicationsAllowed: Record<string, RegExp> = {
-  GET: new RegExp(`^(developers|projects)(/${uuid})?$`),
+  GET: new RegExp(
+    `^((developers|projects)(/${uuid})?|apartments/project/${uuid})$`,
+  ),
 };
 const fail = (status: number, code: string, message: string) =>
   NextResponse.json(
@@ -38,7 +43,7 @@ const fail = (status: number, code: string, message: string) =>
     { status, headers: { "Cache-Control": "no-store" } },
   );
 
-async function readBody(request: Request, binary = false) {
+async function readBody(request: Request, binary = false, jsonLimit = 8192) {
   const reader = request.body?.getReader();
   if (!reader) return binary ? new Uint8Array() : "";
   const chunks: Uint8Array[] = [];
@@ -47,7 +52,7 @@ async function readBody(request: Request, binary = false) {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > (binary ? 5 * 1024 * 1024 + 8192 : 8192)) {
+    if (length > (binary ? 5 * 1024 * 1024 + 8192 : jsonLimit)) {
       await reader.cancel();
       throw new Error("BODY_LIMIT");
     }
@@ -98,10 +103,13 @@ export async function proxy(
       return fail(503, "UNAVAILABLE", "Сервис временно недоступен");
     const mutating = request.method !== "GET";
     const multipart =
-      namespace === "media" &&
-      (request.method === "POST" ||
-        (request.method === "PUT" &&
-          (path.endsWith("/logo") || path.endsWith("/profile"))));
+      (namespace === "admin" &&
+        request.method === "POST" &&
+        /\/(plans|photos)$/.test(path)) ||
+      (namespace === "media" &&
+        (request.method === "POST" ||
+          (request.method === "PUT" &&
+            (path.endsWith("/logo") || path.endsWith("/profile")))));
     const requestType = request.headers.get("content-type") ?? "";
     if (
       mutating &&
@@ -141,7 +149,11 @@ export async function proxy(
     let body: string | Uint8Array<ArrayBuffer> | undefined;
     if (mutating) {
       try {
-        body = await readBody(request, multipart);
+        body = await readBody(
+          request,
+          multipart,
+          namespace === "admin" && path.startsWith("buildings/") ? 65536 : 8192,
+        );
         if (!multipart) JSON.parse(body as string);
       } catch {
         return fail(

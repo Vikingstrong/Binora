@@ -1,13 +1,16 @@
 "use client";
+import { Inventory } from "./inventory";
 import { useEffect, useState, type FormEvent } from "react";
 import { ManagementPanel } from "../auth/management-panel";
 import type { Project } from "../auth/property-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { dashboardRequest as request } from "./request";
 type Building = {
   id: string;
+  description?: string;
   projectId: string;
   name: string;
   floorsCount: number;
@@ -19,7 +22,11 @@ function BuildingForm({
   onPendingChange,
 }: {
   item?: Building;
-  save: (data: { name: string; floorsCount: number }) => Promise<void>;
+  save: (data: {
+    name: string;
+    floorsCount: number;
+    description?: string;
+  }) => Promise<void>;
   cancel: () => void;
   onPendingChange: (value: boolean) => void;
 }) {
@@ -35,6 +42,7 @@ function BuildingForm({
     try {
       await save({
         name: String(data.get("name")),
+        description: String(data.get("description") ?? ""),
         floorsCount: Number(data.get("floorsCount")),
       });
     } catch (e) {
@@ -70,10 +78,18 @@ function BuildingForm({
             defaultValue={item?.floorsCount}
           />
           <p className="text-sm text-muted-foreground">
-            Количество этажей в корпусе. Записи этажей и квартир пока не
-            создаются.
+            Количество этажей в корпусе. Квартиры можно добавить вручную или
+            заполнить этажи по шаблону.
           </p>
         </div>
+        <label className="block space-y-2">
+          <span>Описание корпуса</span>
+          <Textarea
+            name="description"
+            maxLength={5000}
+            defaultValue={item?.description}
+          />
+        </label>
         <p
           role="alert"
           tabIndex={-1}
@@ -102,6 +118,7 @@ export function Buildings({ project }: { project: Project }) {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [editor, setEditor] = useState<{ item?: Building } | null>(null);
+  const [selected, setSelected] = useState<Building | null>(null);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     let active = true;
@@ -122,7 +139,11 @@ export function Buildings({ project }: { project: Project }) {
       active = false;
     };
   }, [project.id, attempt]);
-  async function save(data: { name: string; floorsCount: number }) {
+  async function save(data: {
+    name: string;
+    floorsCount: number;
+    description?: string;
+  }) {
     const result = (await request(
       `admin/projects/${project.id}/buildings${editor?.item ? `/${editor.item.id}` : ""}`,
       editor?.item ? "PUT" : "POST",
@@ -133,6 +154,7 @@ export function Buildings({ project }: { project: Project }) {
         a.name.localeCompare(b.name),
       ),
     );
+    if (selected?.id === result.id) setSelected(result);
     setEditor(null);
     setNotice("Корпус сохранён.");
   }
@@ -166,7 +188,7 @@ export function Buildings({ project }: { project: Project }) {
           <button
             key={b.id}
             id={`building-card-${b.id}`}
-            onClick={() => setEditor({ item: b })}
+            onClick={() => setSelected(b)}
             className="rounded-xl border bg-card p-5 text-left hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             <span className="block break-words text-lg font-semibold">
@@ -176,13 +198,27 @@ export function Buildings({ project }: { project: Project }) {
               Этажность: {b.floorsCount}
             </span>
             <span className="mt-5 block text-sm text-link">
-              Редактировать корпус
+              Этажи и квартиры
             </span>
           </button>
         ))}
       </div>
       {!loading && !error && !items.length && (
         <p className="text-muted-foreground">Корпусов пока нет.</p>
+      )}
+      {selected && (
+        <>
+          <Button
+            variant="outline"
+            onClick={() => setEditor({ item: selected })}
+          >
+            Изменить название и этажность
+          </Button>
+          <Inventory
+            key={`${selected.id}:${selected.floorsCount}`}
+            building={selected}
+          />
+        </>
       )}
       {editor && (
         <ManagementPanel

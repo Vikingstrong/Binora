@@ -3,6 +3,8 @@ import { Prisma } from '../src/generated/prisma/client.js';
 export const apartmentId = '66666666-6666-4666-8666-666666666666';
 export function publicApartmentFixture() {
   return {
+    description: "",
+    photos: [],
     id: apartmentId,
     number: '24',
     rooms: 2,

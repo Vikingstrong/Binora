@@ -62,6 +62,8 @@ export class PublicErrorFilter implements ExceptionFilter {
       typeof exception.getResponse() === 'object'
     ) {
       const photoMessages: Record<string, string> = {
+        APARTMENT_NUMBER_EXISTS:
+          'Номер квартиры уже занят в корпусе. Измените номер или начало нумерации.',
         PUBLICATION_INCOMPLETE:
           'Для публикации добавьте фотографию и заполните обязательные поля. Для ЖК также требуются описание и состояние строительства.',
         LOGO_EXISTS: 'Логотип уже существует. Выберите замену логотипа.',

@@ -1,6 +1,8 @@
 import 'server-only';
 
 export type PublicApartment = {
+  description: string;
+  photos: string[];
   id: string;
   number: string;
   rooms: number;

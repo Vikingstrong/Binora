@@ -745,15 +745,13 @@ function EntityWorkspace({
             href: `${base}/photos`,
             active: route.tab === "photos",
           },
-          ...(!owner
-            ? [
-                {
-                  label: "Корпуса",
-                  href: `${base}/buildings`,
-                  active: route.tab === "buildings",
-                },
-              ]
-            : []),
+          ...[
+            {
+              label: "Корпуса",
+              href: `${base}/buildings`,
+              active: route.tab === "buildings",
+            },
+          ],
         ]}
       />
       {route.tab === "overview" && (

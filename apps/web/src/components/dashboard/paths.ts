@@ -47,10 +47,10 @@ export function parseDashboardRoute(
         companyId,
         projectId: path[3],
       };
-    if (path.length === 5 && path[4] === "photos")
+    if (path.length === 5 && ["photos", "buildings"].includes(path[4]))
       return {
         section: "project",
-        tab: "photos",
+        tab: path[4] as "photos" | "buildings",
         companyId,
         projectId: path[3],
       };

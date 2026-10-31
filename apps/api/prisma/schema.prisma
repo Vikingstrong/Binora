@@ -61,6 +61,7 @@ model Project {
 }
 
 model Building {
+  description String @default("") @db.VarChar(5000)
   id          String  @id @default(uuid()) @db.Uuid
   developerId String  @db.Uuid
   projectId   String  @db.Uuid
@@ -100,6 +101,8 @@ model FloorPlan {
 }
 
 model Apartment {
+  description String @default("") @db.VarChar(5000)
+  photos ApartmentPhoto[]
   id                String            @id @default(uuid()) @db.Uuid
   developerId       String            @db.Uuid
   floorId           String            @db.Uuid
@@ -192,4 +195,13 @@ model DeveloperLogo {
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   developer   Developer @relation(fields: [developerId], references: [id], onDelete: Restrict)
+}
+
+model ApartmentPhoto {
+ id String @id @default(uuid()) @db.Uuid
+ apartmentId String @db.Uuid
+ storageKey String @unique @db.VarChar(80)
+ apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Restrict)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@index([apartmentId, createdAt])
 }

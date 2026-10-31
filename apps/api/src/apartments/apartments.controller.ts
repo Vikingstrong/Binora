@@ -27,6 +27,13 @@ export class ApartmentsController {
     @Inject(ApartmentsService) private readonly apartments: ApartmentsService,
   ) {}
 
+  @Get('project/:projectId')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: [PublicApartmentDto] })
+  list(@Param('projectId', ParseUUIDPipe) id: string) {
+    return this.apartments.list(id);
+  }
+
   @Get(':id')
   @ApiOperation({
     summary: 'Получить опубликованную квартиру',

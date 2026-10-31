@@ -28,6 +28,7 @@ const projectSelect = {
   completionYear: true,
 } as const;
 const buildingSelect = {
+  description: true,
   id: true,
   projectId: true,
   name: true,
@@ -40,6 +41,7 @@ export class AdminService {
   private inCompany<T>(
     actorId: string,
     operation: (tx: Prisma.TransactionClient, company: string) => Promise<T>,
+    allowOwner = false,
   ) {
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(72460921)`;
@@ -47,9 +49,13 @@ export class AdminService {
         where: { id: actorId },
         select: { role: true, isActive: true, developerId: true },
       });
-      if (!actor?.isActive || actor.role !== 'ADMIN' || !actor.developerId)
+      if (
+        !actor?.isActive ||
+        !(actor.role === 'ADMIN' || (allowOwner && actor.role === 'OWNER')) ||
+        (actor.role === 'ADMIN' && !actor.developerId)
+      )
         throw new ForbiddenException();
-      return operation(tx, actor.developerId);
+      return operation(tx, actor.role === 'OWNER' ? '' : actor.developerId!);
     });
   }
   company(actorId: string) {
@@ -101,21 +107,25 @@ export class AdminService {
   ) {
     if (
       !(await tx.project.findFirst({
-        where: { id, developerId },
+        where: { id, ...(developerId ? { developerId } : {}) },
         select: { id: true },
       }))
     )
       throw new NotFoundException();
   }
   buildings(actorId: string, projectId: string) {
-    return this.inCompany(actorId, async (tx, company) => {
-      await this.project(tx, company, projectId);
-      return tx.building.findMany({
-        where: { projectId, developerId: company },
-        select: buildingSelect,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      });
-    });
+    return this.inCompany(
+      actorId,
+      async (tx, company) => {
+        await this.project(tx, company, projectId);
+        return tx.building.findMany({
+          where: { projectId, ...(company ? { developerId: company } : {}) },
+          select: buildingSelect,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+      },
+      true,
+    );
   }
   async saveBuilding(
     actorId: string,
@@ -123,38 +133,51 @@ export class AdminService {
     value: unknown,
     id?: string,
   ) {
-    const { name, floorsCount } = buildingInput(value);
-    const data = { name, floorsCount };
+    const data = buildingInput(value);
     try {
-      return await this.inCompany(actorId, async (tx, company) => {
-        await this.project(tx, company, projectId);
-        if (id) {
-          if (
-            !(await tx.building.findFirst({
-              where: { id, projectId, developerId: company },
-              select: { id: true },
-            }))
-          )
-            throw new NotFoundException();
-          // A reduction may not hide existing floors, including data prepared outside this UI.
-          if (
-            await tx.floor.findFirst({
-              where: { buildingId: id, number: { gt: data.floorsCount } },
-              select: { id: true },
-            })
-          )
-            throw new BadRequestException();
-          return tx.building.update({
-            where: { id },
-            data,
+      return await this.inCompany(
+        actorId,
+        async (tx, company) => {
+          await this.project(tx, company, projectId);
+          if (!company) {
+            const project = await tx.project.findUniqueOrThrow({
+              where: { id: projectId },
+            });
+            company = project.developerId;
+          }
+          if (id) {
+            if (
+              !(await tx.building.findFirst({
+                where: {
+                  id,
+                  projectId,
+                  ...(company ? { developerId: company } : {}),
+                },
+                select: { id: true },
+              }))
+            )
+              throw new NotFoundException();
+            // A reduction may not hide existing floors, including data prepared outside this UI.
+            if (
+              await tx.floor.findFirst({
+                where: { buildingId: id, number: { gt: data.floorsCount } },
+                select: { id: true },
+              })
+            )
+              throw new BadRequestException();
+            return tx.building.update({
+              where: { id },
+              data,
+              select: buildingSelect,
+            });
+          }
+          return tx.building.create({
+            data: { ...data, projectId, developerId: company },
             select: buildingSelect,
           });
-        }
-        return tx.building.create({
-          data: { ...data, projectId, developerId: company },
-          select: buildingSelect,
-        });
-      });
+        },
+        true,
+      );
     } catch (error) {
       if (
         error &&

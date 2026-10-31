@@ -137,7 +137,7 @@ function Shell({
           aria-label="Навигация кабинета"
           className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 lg:flex-col"
         >
-          {links.map((l) => (
+          {[...links, {label:"Сообщения",href:"/messages"}].map((l) => (
             <Link
               key={l.href}
               href={l.href}

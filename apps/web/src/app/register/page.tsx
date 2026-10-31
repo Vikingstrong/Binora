@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PublicPage } from "@/components/layout/public-page";
 import { AuthForm } from "@/components/auth/auth-form";
@@ -14,7 +15,9 @@ export default function Page() {
           <p className="mt-4 mb-8 leading-7 text-muted-foreground">
             Создайте аккаунт и получите три просмотра для будущего 3D-просмотра.
           </p>
-          <AuthForm mode="register" />
+          <Suspense fallback={<p>Загрузка…</p>}>
+            <AuthForm mode="register" />
+          </Suspense>
         </div>
       </section>
     </PublicPage>

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PublicPage } from "@/components/layout/public-page";
 import { AuthForm } from "@/components/auth/auth-form";
@@ -14,7 +15,9 @@ export default function Page() {
           <p className="mt-4 mb-8 leading-7 text-muted-foreground">
             Войдите, чтобы управлять своим аккаунтом и просматривать баланс.
           </p>
-          <AuthForm mode="login" />
+          <Suspense fallback={<p>Загрузка…</p>}>
+            <AuthForm mode="login" />
+          </Suspense>
         </div>
       </section>
     </PublicPage>

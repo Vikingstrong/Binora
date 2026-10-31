@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authRequest, useAuth, type CurrentUser } from "./auth-provider";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,14 @@ import { Label } from "@/components/ui/label";
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { state, accept } = useAuth();
   const router = useRouter();
+  const query = useSearchParams();
+  const next = query.get("next") ?? "";
+  const destination =
+    /^\/messages(?:\/[0-9a-f-]{36})?(?:\?(?:apartment|project)=[0-9a-f-]{36})?$/.test(
+      next,
+    )
+      ? next
+      : "/profile";
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const register = mode === "register";
@@ -28,7 +36,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       })) as CurrentUser;
       form.reset();
       accept(user);
-      router.replace("/profile");
+      router.replace(destination);
     } catch (error) {
       setError(
         error instanceof Error &&
@@ -45,7 +53,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       <div className="space-y-5">
         <p>Вход уже выполнен.</p>
         <Button asChild>
-          <Link href="/profile">Перейти в профиль</Link>
+          <Link href={destination}>Продолжить</Link>
         </Button>
       </div>
     );
@@ -102,7 +110,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       <p className="text-sm text-muted-foreground">
         {register ? "Уже есть аккаунт?" : "Нет аккаунта?"}{" "}
         <Link
-          href={register ? "/login" : "/register"}
+          href={`${register ? "/login" : "/register"}${destination !== "/profile" ? `?next=${encodeURIComponent(destination)}` : ""}`}
           className="font-medium text-link underline underline-offset-4"
         >
           {register ? "Войти" : "Зарегистрироваться"}

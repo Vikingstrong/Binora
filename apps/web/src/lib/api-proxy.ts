@@ -37,6 +37,10 @@ const publicationsAllowed: Record<string, RegExp> = {
     `^((developers|projects)(/${uuid})?|apartments/project/${uuid})$`,
   ),
 };
+const messagesAllowed: Record<string, RegExp> = {
+  GET: new RegExp(`^(inbox|apartments/${uuid}|${uuid}(/recipients)?)$`),
+  POST: new RegExp(`^(apartments/${uuid}|${uuid}/(send|claim|transfer))$`),
+};
 const fail = (status: number, code: string, message: string) =>
   NextResponse.json(
     { error: { code, message } },
@@ -72,20 +76,23 @@ async function readBody(request: Request, binary = false, jsonLimit = 8192) {
 export async function proxy(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
-  namespace: "auth" | "owner" | "admin" | "media" | "publications" = "auth",
+  namespace:
+    "auth" | "owner" | "admin" | "media" | "publications" | "messages" = "auth",
 ) {
   const path = (await context.params).path.join("/");
   if (
     !(
-      namespace === "owner"
-        ? ownerAllowed
-        : namespace === "admin"
-          ? adminAllowed
-          : namespace === "media"
-            ? mediaAllowed
-            : namespace === "publications"
-              ? publicationsAllowed
-              : allowed
+      namespace === "messages"
+        ? messagesAllowed
+        : namespace === "owner"
+          ? ownerAllowed
+          : namespace === "admin"
+            ? adminAllowed
+            : namespace === "media"
+              ? mediaAllowed
+              : namespace === "publications"
+                ? publicationsAllowed
+                : allowed
     )[request.method]?.test(path)
   )
     return fail(404, "NOT_FOUND", "Объект не найден");
@@ -165,7 +172,9 @@ export async function proxy(
     }
     const upstream = await fetch(
       new URL(
-        namespace === "publications" ? `/${path}` : `/${namespace}/${path}`,
+        namespace === "publications"
+          ? `/${path}`
+          : `/${namespace}/${path}${namespace === "messages" && request.method === "GET" ? new URL(request.url).search : ""}`,
         target,
       ),
       {

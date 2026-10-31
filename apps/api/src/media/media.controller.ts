@@ -244,6 +244,14 @@ export class MediaController {
       properties: {
         name: { type: 'string', maxLength: 160 },
         description: { type: 'string', maxLength: 5000 },
+        phone: {
+          type: 'string',
+          description: 'Международный номер с +; пустая строка удаляет контакт',
+        },
+        whatsapp: {
+          type: 'string',
+          description: 'Номер WhatsApp с кодом страны и +',
+        },
         file: { type: 'string', format: 'binary' },
       },
     },
@@ -254,8 +262,8 @@ export class MediaController {
       limits: {
         fileSize: 2 * 1024 * 1024,
         files: 1,
-        fields: 2,
-        parts: 3,
+        fields: 4,
+        parts: 5,
         fieldSize: 20000,
       },
     }),

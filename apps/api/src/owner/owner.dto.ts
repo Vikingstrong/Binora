@@ -11,6 +11,8 @@ export class DeveloperInputDto {
     'DRAFT' | 'PUBLISHED';
 }
 export class DeveloperDto extends DeveloperInputDto {
+  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
+  @ApiProperty({ type: String, nullable: true }) whatsapp!: string | null;
   @ApiProperty({ maxLength: 5000, required: true }) declare description: string;
   @ApiProperty({ format: 'uuid' }) id!: string;
 }

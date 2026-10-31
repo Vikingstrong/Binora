@@ -22,7 +22,7 @@ export class OwnerService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
   developers() {
     return this.db.developer.findMany({
-      select: developerSelect,
+      select: { ...developerSelect, phone: true, whatsapp: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }
@@ -43,7 +43,10 @@ export class OwnerService {
     const data = propertyInput(value, false);
     if (!id) {
       await checkPublication(this.db, 'developer', id, data);
-      return this.db.developer.create({ data, select: developerSelect });
+      return this.db.developer.create({
+        data,
+        select: { ...developerSelect, phone: true, whatsapp: true },
+      });
     }
     if (
       !(await this.db.developer.findUnique({
@@ -59,13 +62,13 @@ export class OwnerService {
         return tx.developer.update({
           where: { id },
           data,
-          select: developerSelect,
+          select: { ...developerSelect, phone: true, whatsapp: true },
         });
       });
     return this.db.developer.update({
       where: { id },
       data,
-      select: developerSelect,
+      select: { ...developerSelect, phone: true, whatsapp: true },
     });
   }
   async projects(developerId: string) {

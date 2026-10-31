@@ -26,6 +26,8 @@ enum ApartmentStatus {
 }
 
 model Developer {
+  phone String? @db.VarChar(16)
+  whatsapp String? @db.VarChar(16)
   description       String            @default("") @db.VarChar(5000)
   id                String            @id @default(uuid()) @db.Uuid
   name              String            @db.VarChar(160)

@@ -168,14 +168,31 @@ export class LogoService {
       throw new BadRequestException();
     const fields = body as Record<string, unknown>;
     if (
-      Object.keys(fields).some((k) => !['name', 'description'].includes(k)) ||
+      Object.keys(fields).some(
+        (k) => !['name', 'description', 'phone', 'whatsapp'].includes(k),
+      ) ||
       typeof fields.description !== 'string'
     )
       throw new BadRequestException();
     const parsed = propertyInput(
-      { ...fields, publicationStatus: 'DRAFT' },
+      {
+        name: fields.name,
+        description: fields.description,
+        publicationStatus: 'DRAFT',
+      },
       false,
     );
+    const contacts: { phone?: string | null; whatsapp?: string | null } = {};
+    for (const key of ['phone', 'whatsapp'] as const) {
+      if (!Object.hasOwn(fields, key)) continue;
+      const value = fields[key];
+      if (typeof value !== 'string' || value.length > 40)
+        throw new BadRequestException();
+      const normalized = value.replace(/[\s()-]/g, '');
+      if (normalized && !/^\+[1-9][0-9]{7,14}$/.test(normalized))
+        throw new BadRequestException('Укажите номер в международном формате');
+      contacts[key] = normalized || null;
+    }
     let prepared:
       | {
           id: string;
@@ -219,11 +236,17 @@ export class LogoService {
           });
         const company = await tx.developer.update({
           where: { id: developerId },
-          data: { name: parsed.name, description: parsed.description },
+          data: {
+            name: parsed.name,
+            description: parsed.description,
+            ...contacts,
+          },
           select: {
             id: true,
             name: true,
             description: true,
+            phone: true,
+            whatsapp: true,
             publicationStatus: true,
             logo: { select: logoSelect },
           },

@@ -60,7 +60,10 @@ export class AdminService {
   }
   company(actorId: string) {
     return this.inCompany(actorId, (tx, id) =>
-      tx.developer.findUniqueOrThrow({ where: { id }, select: companySelect }),
+      tx.developer.findUniqueOrThrow({
+        where: { id },
+        select: { ...companySelect, phone: true, whatsapp: true },
+      }),
     );
   }
   saveCompany(actorId: string, value: unknown) {
@@ -70,7 +73,7 @@ export class AdminService {
       return tx.developer.update({
         where: { id },
         data,
-        select: companySelect,
+        select: { ...companySelect, phone: true, whatsapp: true },
       });
     });
   }

@@ -728,3 +728,68 @@ it('saves company text and logo atomically through one profile endpoint', async 
     .expect(200);
   expect(created.body.logo.id).toBeTruthy();
 });
+
+it('normalizes optional company contacts, preserves omitted fields and rejects invalid input atomically', async () => {
+  const profile = (token = adminToken) =>
+    request(app.getHttpServer())
+      .put(`/media/developers/${ids.company}/profile`)
+      .set('Cookie', cookie(token))
+      .set('Origin', 'http://localhost:3000')
+      .set('X-Binora-Request', '1');
+  const saved = await profile()
+    .field('name', 'Contact company')
+    .field('description', 'Contact description')
+    .field('phone', '+992 (900) 123-456')
+    .field('whatsapp', '+992 901 234 567')
+    .expect(200);
+  expect(saved.body).toMatchObject({
+    phone: '+992900123456',
+    whatsapp: '+992901234567',
+  });
+  await profile()
+    .field('name', 'Must not change')
+    .field('description', '')
+    .field('phone', 'javascript:alert(1)')
+    .expect(400);
+  expect(
+    (await db.developer.findUniqueOrThrow({ where: { id: ids.company } })).name,
+  ).toBe('Contact company');
+  await profile(otherToken)
+    .field('name', 'Foreign')
+    .field('description', '')
+    .field('phone', '+992900123456')
+    .expect(404);
+  const preserved = await profile(ownerToken)
+    .field('name', 'Contact company')
+    .field('description', '')
+    .expect(200);
+  expect(preserved.body.phone).toBe('+992900123456');
+  await db.developer.update({
+    where: { id: ids.company },
+    data: { publicationStatus: 'PUBLISHED' },
+  });
+  await db.project.update({
+    where: { id: ids.project },
+    data: { publicationStatus: 'PUBLISHED' },
+  });
+  await get(`/projects/${ids.project}`)
+    .expect(200)
+    .expect((r) =>
+      expect(r.body.developer).toMatchObject({
+        phone: '+992900123456',
+        whatsapp: '+992901234567',
+      }),
+    );
+  const cleared = await profile()
+    .field('name', 'Contact company')
+    .field('description', '')
+    .field('phone', '')
+    .field('whatsapp', '')
+    .expect(200);
+  expect(cleared.body).toMatchObject({ phone: null, whatsapp: null });
+  await get(`/projects/${ids.project}`)
+    .expect(200)
+    .expect((r) =>
+      expect(r.body.developer).toMatchObject({ phone: null, whatsapp: null }),
+    );
+});

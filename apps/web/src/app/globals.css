@@ -6,6 +6,9 @@
 
 /* Semantic tokens are shared by shadcn components and product layouts. */
 @theme inline {
+  --color-whatsapp: var(--whatsapp);
+  --color-whatsapp-hover: var(--whatsapp-hover);
+  --color-whatsapp-foreground: var(--whatsapp-foreground);
   --font-sans: var(--font-onest);
   --font-heading: var(--font-onest);
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -288,3 +291,4 @@
     scroll-behavior: auto !important;
   }
 }
+:root, .dark { --whatsapp: #167c42; --whatsapp-hover: #116535; --whatsapp-foreground: #ffffff; }

@@ -20,7 +20,6 @@ export function EntityCard({
       id={id}
       href={href}
       prefetch={false}
-      scroll={false}
       className="group block min-w-0 rounded-xl border bg-card p-5 text-card-foreground transition-colors hover:border-primary hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -39,7 +38,6 @@ export function EntityCard({
         </p>
       )}
       {children}
-      <p className="mt-5 text-sm font-medium text-link">Открыть управление</p>
     </Link>
   );
 }

@@ -65,6 +65,33 @@ describe('Swagger public contract', () => {
       '404',
       '500',
     ]);
+    const profile = body.paths['/media/developers/{id}/profile'].put;
+    expect(profile.requestBody.content['multipart/form-data']).toBeDefined();
+    expect(
+      body.components.schemas.PublicDeveloperDto.properties.description.type,
+    ).toBe('string');
+    expect(
+      body.components.schemas.DeveloperSummaryDto.properties.logo.nullable,
+    ).toBe(true);
+    expect(body.components.schemas.ProjectInputDto.required).toContain(
+      'description',
+    );
+    expect(body.components.schemas.DeveloperInputDto.required).not.toContain(
+      'description',
+    );
+    const project = body.components.schemas.PublicProjectDto;
+    expect(project.properties.constructionStatus.enum).toEqual([
+      'UNDER_CONSTRUCTION',
+      'COMPLETED',
+    ]);
+    expect(project.properties.completionYear).toMatchObject({
+      nullable: true,
+      minimum: 1900,
+      maximum: 2200,
+    });
+    expect(
+      body.paths['/admin/projects/{projectId}/construction'].put,
+    ).toBeDefined();
     const schema = body.components.schemas.PublicApartmentDto;
     expect(schema.properties.area.type).toBe('string');
     expect(schema.properties.price).toMatchObject({
@@ -97,6 +124,18 @@ describe('Swagger public contract', () => {
       body.components.schemas.BuildingInputDto.properties.floorsCount.minimum,
     ).toBe(1);
     expect(body.paths['/admin/projects'].post).toBeUndefined();
+    expect(
+      body.paths['/media/developers/{id}/logo'].post.requestBody.content,
+    ).toHaveProperty('multipart/form-data');
+    expect(
+      body.paths['/media/developers/{id}/logo'].put.requestBody.content,
+    ).toHaveProperty('multipart/form-data');
+    expect(
+      body.components.schemas.PublicDeveloperDto.properties.logo.nullable,
+    ).toBe(true);
+    expect(JSON.stringify(body.components.schemas.LogoDto)).not.toMatch(
+      /storageKey|developerId|byteSize/,
+    );
     expect(body.paths['/auth/account'].delete.requestBody).toBeDefined();
     expect(body.paths['/auth/owner/transfer'].post.security).toBeDefined();
     expect(

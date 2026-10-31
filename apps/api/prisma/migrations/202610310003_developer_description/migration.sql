@@ -1,0 +1,1 @@
+ALTER TABLE "Developer" ADD COLUMN "description" VARCHAR(5000) NOT NULL DEFAULT '';

@@ -28,6 +28,7 @@ import {
   DeveloperDto,
   DeveloperInputDto,
   ProjectDto,
+  ConstructionInputDto,
 } from '../owner/owner.dto.js';
 import { PublicErrorDto } from '../common/public-error.dto.js';
 import { AdminService } from './admin.service.js';
@@ -82,6 +83,17 @@ export class AdminController {
   @ApiOkResponse({ type: [ProjectDto] })
   projects(@Req() req: AuthRequest) {
     return this.admin.projects(req.currentUser.id);
+  }
+  @Put('projects/:projectId/construction')
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({ type: ConstructionInputDto })
+  @ApiOkResponse({ type: ProjectDto })
+  saveConstruction(
+    @Req() req: AuthRequest,
+    @Param('projectId', ParseUUIDPipe) project: string,
+    @Body() data: unknown,
+  ) {
+    return this.admin.saveConstruction(req.currentUser.id, project, data);
   }
   @Get('projects/:projectId/buildings')
   @Header('Cache-Control', 'no-store')

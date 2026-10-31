@@ -1,3 +1,8 @@
+import {
+  constructionStatuses,
+  type ConstructionStatus,
+} from '../owner/owner.dto.js';
+import { LogoDto, logoDto, logoSelect } from './logo.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import {
   Controller,
@@ -29,9 +34,11 @@ const photos = {
   orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
 } satisfies Prisma.Developer$photosArgs;
 const companySelect = {
+  description: true,
   id: true,
   name: true,
   photos: { ...photos, where: { projectId: null } },
+  logo: { select: logoSelect },
 } as const;
 const projectSelect = {
   id: true,
@@ -39,7 +46,9 @@ const projectSelect = {
   city: true,
   address: true,
   description: true,
-  developer: { select: { id: true, name: true } },
+  constructionStatus: true,
+  completionYear: true,
+  developer: { select: { id: true, name: true, logo: { select: logoSelect } } },
   photos,
 } as const;
 const photoDto = (p: {
@@ -50,15 +59,22 @@ const photoDto = (p: {
   position: number;
 }): PhotoDto => ({ ...p, url: `/api/media/${p.id}` });
 export class PublicDeveloperDto {
+  @ApiProperty() description!: string;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ type: [PhotoDto] }) photos!: PhotoDto[];
+  @ApiProperty({ type: LogoDto, nullable: true }) logo!: LogoDto | null;
 }
 class DeveloperSummaryDto {
+  @ApiProperty({ type: LogoDto, nullable: true }) logo!: LogoDto | null;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
 }
 export class PublicProjectDto {
+  @ApiProperty({ enum: constructionStatuses, nullable: true })
+  constructionStatus!: ConstructionStatus | null;
+  @ApiProperty({ type: Number, nullable: true, minimum: 1900, maximum: 2200 })
+  completionYear!: number | null;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() city!: string;
@@ -86,7 +102,11 @@ export class PublicationsController {
         select: companySelect,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
       })
-    ).map((c) => ({ ...c, photos: c.photos.map(photoDto) }));
+    ).map((c) => ({
+      ...c,
+      photos: c.photos.map(photoDto),
+      logo: c.logo ? logoDto(c.logo) : null,
+    }));
   }
   @Get('developers/:id')
   @Header('Cache-Control', 'no-store')
@@ -97,7 +117,11 @@ export class PublicationsController {
       select: companySelect,
     });
     if (!c) throw new NotFoundException();
-    return { ...c, photos: c.photos.map(photoDto) };
+    return {
+      ...c,
+      photos: c.photos.map(photoDto),
+      logo: c.logo ? logoDto(c.logo) : null,
+    };
   }
   @Get('projects')
   @Header('Cache-Control', 'no-store')
@@ -112,7 +136,14 @@ export class PublicationsController {
         select: projectSelect,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
       })
-    ).map((p) => ({ ...p, photos: p.photos.map(photoDto) }));
+    ).map((p) => ({
+      ...p,
+      developer: {
+        ...p.developer,
+        logo: p.developer.logo ? logoDto(p.developer.logo) : null,
+      },
+      photos: p.photos.map(photoDto),
+    }));
   }
   @Get('projects/:id')
   @Header('Cache-Control', 'no-store')
@@ -127,6 +158,13 @@ export class PublicationsController {
       select: projectSelect,
     });
     if (!p) throw new NotFoundException();
-    return { ...p, photos: p.photos.map(photoDto) };
+    return {
+      ...p,
+      developer: {
+        ...p.developer,
+        logo: p.developer.logo ? logoDto(p.developer.logo) : null,
+      },
+      photos: p.photos.map(photoDto),
+    };
   }
 }

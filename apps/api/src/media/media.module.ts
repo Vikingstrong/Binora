@@ -1,3 +1,5 @@
+import { ImageProcessor } from './image-processor.js';
+import { LogoService } from './logo.service.js';
 import { PublicationsController } from './publications.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
@@ -8,6 +10,12 @@ import { LocalPhotoStorage } from './local-photo-storage.js';
 @Module({
   imports: [AuthModule, DatabaseModule],
   controllers: [MediaController, PublicationsController],
-  providers: [MediaService, LocalPhotoStorage, MediaMutationGuard],
+  providers: [
+    MediaService,
+    LocalPhotoStorage,
+    MediaMutationGuard,
+    ImageProcessor,
+    LogoService,
+  ],
 })
 export class MediaModule {}

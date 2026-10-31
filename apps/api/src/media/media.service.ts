@@ -6,10 +6,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import sharp from 'sharp';
+import { ImageProcessor } from './image-processor.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { LocalPhotoStorage } from './local-photo-storage.js';
@@ -33,12 +32,12 @@ const dto = (row: Omit<PhotoDto, 'url'>): PhotoDto => ({
 export type PhotoTarget = { kind: 'developer' | 'project'; id: string };
 @Injectable()
 export class MediaService {
-  private processing = 0;
   private readonly logger = new Logger(MediaService.name);
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(LocalPhotoStorage) private readonly storage: LocalPhotoStorage,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(ImageProcessor) private readonly images: ImageProcessor,
   ) {}
   private scope(target: PhotoTarget) {
     return target.kind === 'developer'
@@ -120,45 +119,15 @@ export class MediaService {
       fields.altText.trim().length > 160
     )
       throw new BadRequestException();
-    let image: Buffer;
-    let width: number;
-    let height: number;
-    if (this.processing >= 2) throw new ServiceUnavailableException();
-    this.processing++;
-    try {
-      const decoder = sharp(file.buffer, {
-        limitInputPixels: 24000000,
-        failOn: 'warning',
-      });
-      const metadata = await decoder.metadata();
-      if (
-        !metadata.format ||
-        !['jpeg', 'png', 'webp'].includes(metadata.format) ||
-        (metadata.pages ?? 1) > 1 ||
-        !metadata.width ||
-        !metadata.height ||
-        metadata.width < 100 ||
-        metadata.height < 100
-      )
-        throw new Error('Invalid image');
-      const result = await decoder
-        .rotate()
-        .resize({
-          width: 2400,
-          height: 2400,
-          fit: 'inside',
-          withoutEnlargement: true,
-        })
-        .webp({ quality: 82 })
-        .toBuffer({ resolveWithObject: true });
-      image = result.data;
-      width = result.info.width;
-      height = result.info.height;
-    } catch {
-      throw new BadRequestException();
-    } finally {
-      this.processing--;
-    }
+    const {
+      data: image,
+      width,
+      height,
+    } = await this.images.process(file, {
+      maxBytes: 5 * 1024 * 1024,
+      minDimension: 100,
+      maxDimension: 2400,
+    });
     const id = randomUUID();
     const key = `${id}.webp`;
     await this.storage.put(key, image);

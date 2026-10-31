@@ -25,6 +25,10 @@ geometry и geometryVersion либо отсутствуют вместе, либ
 
 Миграция 202610300001_property_photos добавляет PropertyPhoto: связи с Developer и Project (составной FK принадлежности), закрытый storageKey, altText, размеры, объём, порядок и дату. Файлы хранятся локально вне БД. Контракт — [media-api](media-api.md).
 
+## Логотип компании
+
+Миграция 202610310001_developer_logo добавляет DeveloperLogo: уникальная связь с Developer, закрытый ключ файла, подпись, размеры, объём и временные метки. Логотип отделён от PropertyPhoto и не заменяет фотографию для публикации. API — [company-logo-api](company-logo-api.md).
+
 ## Публикация
 
 Новые объекты — DRAFT по умолчанию. Новая публикация компании/ЖК требует фотографии; для ЖК также обязательно описание. Прежние данные миграция не переписывает. Публичная квартира доступна только при PUBLISHED у неё, ЖК и компании. Статус AVAILABLE/RESERVED/SOLD описывает продажу; он не заменяет публикацию и не даёт 3D-разрешение.
@@ -45,3 +49,9 @@ Session: tokenHash SHA-256, userId, expiresAt, lastSeenAt, createdAt. Исход
 | Audit entry | Actor, действие, объект, время и минимальные технические сведения. Пароли, токены и полные тела заявок в журнал не записываются. |
 
 Таблица выше сохраняет план развития баланса, разрешений и журнала. User, Session и назначение компании уже реализованы; ledger, 3D-разрешения, заявки и полный audit пока отсутствуют. Приватные поля аккаунтов не добавляются в публичные DTO квартиры.
+
+## Состояние строительства Project
+
+constructionStatus — nullable enum UNDER_CONSTRUCTION/COMPLETED; completionYear — nullable integer 1900–2200. CHECK запрещает числовой год без статуса. Составной индекс publicationStatus/constructionStatus/completionYear подготовлен для будущей фильтрации. Это отдельная ось от публикации; существующие записи сохраняют null/null. Контракт — [project-construction-api](project-construction-api.md).
+
+Developer.description: varchar(5000), NOT NULL, default empty string. Описание необязательно для публикации; старые клиенты без поля сохраняют значение. Добавочная миграция 202610310003_developer_description.

@@ -16,6 +16,7 @@ class PublicErrorDetailsDto {
       'BUILDING_NAME_EXISTS',
       'PUBLICATION_INCOMPLETE',
       'PHOTO_LIMIT',
+      'LOGO_EXISTS',
       'LAST_PUBLISHED_PHOTO',
     ],
   })

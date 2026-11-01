@@ -112,8 +112,11 @@ describe('Swagger public contract', () => {
       '/',
     ]);
     expect(JSON.stringify(body)).not.toMatch(
-      /"geometry"|geometryVersion|DATABASE_URL|passwordHash/,
+      /geometryVersion|DATABASE_URL|passwordHash/,
     );
+    expect(JSON.stringify(schema)).not.toMatch(/"geometry"|editorCalibration|editorRevision/);
+    expect(body.paths['/admin/buildings/{buildingId}/plans/{planId}/editor'].get.security).toBeDefined();
+    expect(body.paths['/admin/buildings/{buildingId}/plans/{planId}/editor'].put.security).toBeDefined();
     expect(JSON.stringify(schema)).not.toContain('publicationStatus');
     expect(
       body.components.schemas.DeveloperDto.properties.publicationStatus.enum,
@@ -184,3 +187,4 @@ describe('Swagger exposure controls', () => {
     );
   });
 });
+

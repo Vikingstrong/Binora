@@ -15,13 +15,13 @@ const ownerAllowed: Record<string, RegExp> = {
 const adminAllowed: Record<string, RegExp> = {
   DELETE: new RegExp(`^buildings/${uuid}/photos/${uuid}$`),
   GET: new RegExp(
-    `^(buildings/${uuid}/(floors|plans|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
+    `^(buildings/${uuid}/(floors|plans|plans/${uuid}/editor|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
   ),
   POST: new RegExp(
     `^(projects/${uuid}/buildings|buildings/${uuid}/(preview|generate|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,
   ),
   PUT: new RegExp(
-    `^(buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
+    `^(buildings/${uuid}/plans/${uuid}/editor|buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
   ),
 };
 const mediaAllowed: Record<string, RegExp> = {
@@ -159,7 +159,7 @@ export async function proxy(
         body = await readBody(
           request,
           multipart,
-          namespace === "admin" && path.startsWith("buildings/") ? 65536 : 8192,
+          namespace === "admin" && /^buildings\/[^/]+\/plans\/[^/]+\/editor$/.test(path) ? 2 * 1024 * 1024 : namespace === "admin" && path.startsWith("buildings/") ? 65536 : 8192,
         );
         if (!multipart) JSON.parse(body as string);
       } catch {
@@ -211,3 +211,4 @@ export async function proxy(
     return fail(503, "UNAVAILABLE", "Сервис временно недоступен");
   }
 }
+

@@ -62,6 +62,7 @@ export class PublicErrorFilter implements ExceptionFilter {
       typeof exception.getResponse() === 'object'
     ) {
       const photoMessages: Record<string, string> = {
+        EDITOR_REVISION_CONFLICT: 'Планировка изменена в другом окне. Сохраните свою копию и заново загрузите проект.',
         NO_MESSAGE_ADMIN:
           'У компании пока нет администратора для переписки. Попробуйте позвонить или написать в WhatsApp.',
         CHAT_ASSIGNED: 'Переписку уже взял другой администратор.',
@@ -105,3 +106,4 @@ export class PublicErrorFilter implements ExceptionFilter {
       .json({ error: { code, message } });
   }
 }
+

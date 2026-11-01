@@ -11,3 +11,5 @@
 
 - [0010 — Единицы измерения геометрии](0010-geometry-units.md): accepted.
 - [0011 — Общие точки и отдельный расчёт стен](0011-wall-geometry.md): accepted.
+
+- [0012 — Ревизии и калибровка редактора](0012-plan-editor-persistence.md): accepted; миграция не применена.

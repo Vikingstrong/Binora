@@ -1,9 +1,11 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { setupSwagger } from './openapi/setup-swagger.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { abortOnError: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { abortOnError: false });
+  app.useBodyParser('json', { limit: '2mb' });
   setupSwagger(app);
   app.enableShutdownHooks();
   app.getHttpAdapter().getInstance().disable('x-powered-by');
@@ -15,3 +17,4 @@ bootstrap().catch(() => {
   );
   process.exitCode = 1;
 });
+

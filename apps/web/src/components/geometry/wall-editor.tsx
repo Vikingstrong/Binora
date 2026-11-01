@@ -13,9 +13,13 @@ type Underlay = { src: string; width: number; height: number; scale: number; cal
 const empty: FloorPlanGeometry = { version: 1, units: "m", defaults: { height: 2.8, thickness: 0.2 }, points: [], walls: [] };
 const initialView = { x: -1, z: -1, width: 12, height: 10 };
 
-export function WallEditor() {
-  const [editor, setEditor] = useState(() => new GeometryEditor(empty));
-  const [geometry, setGeometry] = useState<FloorPlanGeometry>(empty);
+export type SavedEditorProject = { id: string; name: string; drawingUrl: string | null; revision: number; geometry: FloorPlanGeometry | null; calibration: { width: number; height: number; scale: number } | null };
+export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; endpoint?: string }) {
+  const [editor, setEditor] = useState(() => new GeometryEditor(saved?.geometry ?? empty));
+  const [geometry, setGeometry] = useState<FloorPlanGeometry>(saved?.geometry ?? empty);
+  const [revision, setRevision] = useState(saved?.revision ?? 0);
+  const [saving, setSaving] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
   const [draft, setDraft] = useState<FloorPlanGeometry | null>(null);
   const [tool, setTool] = useState<Tool>("draw");
   const [start, setStart] = useState<XY & { pointId?: string } | null>(null);
@@ -37,6 +41,34 @@ export function WallEditor() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [geometry.points.length, underlay]);
 
+  useEffect(() => {
+    if (!saved?.drawingUrl) return;
+    let cancelled = false;
+    const image = new Image();
+    image.onload = () => {
+      if (cancelled) return;
+      const c = saved.calibration;
+      const next = { src: saved.drawingUrl!, width: image.naturalWidth, height: image.naturalHeight, scale: c?.scale ?? 0.01, calibrated: Boolean(c && c.width === image.naturalWidth && c.height === image.naturalHeight) };
+      setUnderlay(next); fit(saved.geometry ?? empty, next);
+    };
+    image.onerror = () => { if (!cancelled) setError("Не удалось загрузить сохранённый чертёж. Проверьте вход и обновите страницу."); };
+    image.src = saved.drawingUrl;
+    return () => { cancelled = true; };
+    // The project is fixed for this editor instance; route keys remount it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
+  async function saveProject() {
+    if (!endpoint || saving) return;
+    setSaving(true); setSavedMessage("");
+    try {
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json", "X-Binora-Request": "1" }, body: JSON.stringify({ revision, geometry: editor.geometry, calibration: underlay?.calibrated ? { width: underlay.width, height: underlay.height, scale: underlay.scale } : null }) });
+      if (response.status === 409) throw Error("Планировка изменена в другом окне. Скачайте свой JSON и заново откройте проект перед повторным сохранением.");
+      if (!response.ok) throw Error("Не удалось сохранить. Проверьте вход и права доступа.");
+      const result: SavedEditorProject = await response.json();
+      setRevision(result.revision); setSavedMessage(`Отправленная версия сохранена. Ревизия ${result.revision}. Если вы продолжали редактирование во время запроса, сохраните новые правки отдельно.`); setError(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Ошибка сохранения"); }
+    finally { setSaving(false); }
+  }
   function checkDisplayBounds(plan: FloorPlanGeometry) {
     if (plan.points.length > 1000 || plan.walls.length > 1000 || plan.points.some(p => Math.abs(p.x) > 10000 || Math.abs(p.z) > 10000) || plan.defaults.height > 1000 || plan.defaults.thickness > 1000 || plan.walls.some(w => (w.height ?? 0) > 1000 || (w.thickness ?? 0) > 1000)) {
       throw Error("Для этого редактора допустимы до 1000 точек/стен, координаты в пределах 10 км и размеры стен до 1000 м");
@@ -135,7 +167,7 @@ export function WallEditor() {
       checkDisplayBounds(next);
       if ((editor.geometry.points.length || underlay) && !window.confirm("Заменить текущую работу импортированной планировкой? Подложка и история будут сброшены.")) return;
       imageRequest.current++;
-      setEditor(new GeometryEditor(next)); setGeometry(next); setUnderlay(null); setSelected(null); changeTool("select"); fit(next, null); setError(null);
+      setEditor(new GeometryEditor(next)); setGeometry(next); if (!endpoint) setUnderlay(null); setSelected(null); changeTool("select"); fit(next, null); setError(null);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось импортировать JSON"); }
   }
   function download() {
@@ -146,9 +178,10 @@ export function WallEditor() {
   function history(redo = false) { imageRequest.current++; setGeometry(redo ? editor.redo() : editor.undo()); setStart(null); setDraft(null); setSelected(null); setError(null); }
 
   return <div className="space-y-5">
-    <p className="rounded-lg border bg-muted p-4 text-sm">Работа хранится только на этой странице. Перед закрытием скачайте JSON. Изображение и его масштаб в JSON не входят. Для рисования по подложке сначала задайте масштаб.</p>
+    <p className="rounded-lg border bg-muted p-4 text-sm">{endpoint ? "Проект связан с типовой планировкой. Сохраняйте изменения кнопкой «Сохранить на сервере». JSON остаётся отдельной резервной копией геометрии." : "Работа хранится только на этой странице. Перед закрытием скачайте JSON. Изображение и его масштаб в JSON не входят."} Для рисования по подложке сначала задайте масштаб.</p>
+    {endpoint && <div className="flex flex-wrap items-center gap-3"><Button disabled={saving} onClick={() => void saveProject()}>{saving ? "Сохраняем…" : "Сохранить на сервере"}</Button><p role="status" className="text-sm">{savedMessage}</p></div>}
     <div className="grid gap-4 sm:grid-cols-2">
-      <label className="space-y-2 text-sm">Подложка PNG / JPEG / WebP, до 8 МиБ<Input type="file" accept="image/png,image/jpeg,image/webp" disabled={geometry.points.length > 0} onChange={e => { const file = e.target.files?.[0]; if (file) void loadImage(file); e.target.value = ""; }} /></label>
+      <label className="space-y-2 text-sm">Подложка PNG / JPEG / WebP, до 8 МиБ<Input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(endpoint) || geometry.points.length > 0} onChange={e => { const file = e.target.files?.[0]; if (file) void loadImage(file); e.target.value = ""; }} /></label>
       <label className="space-y-2 text-sm">Импорт планировки JSON<Input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; if (file) void importJSON(file); e.target.value = ""; }} /></label>
     </div>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Инструменты редактора">

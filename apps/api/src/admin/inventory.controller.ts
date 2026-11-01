@@ -1,3 +1,4 @@
+import { PlanEditorDto, PlanEditorInputDto, editorInput } from './plan-editor.dto.js';
 import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
@@ -64,6 +65,21 @@ export class InventoryController {
     @Param('buildingId', ParseUUIDPipe) b: string,
   ) {
     return this.inventory.plans(req.currentUser.id, b);
+  }
+  @Header('Cache-Control', 'no-store')
+  @Get('plans/:planId/editor')
+  @ApiOkResponse({ type: PlanEditorDto })
+  editor(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string) {
+    return this.inventory.editor(req.currentUser.id, b, p);
+  }
+  @Header('Cache-Control', 'no-store')
+  @Put('plans/:planId/editor')
+  @ApiBody({ type: PlanEditorInputDto })
+  @ApiOkResponse({ type: PlanEditorDto })
+  saveEditor(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string, @Body() input: unknown) {
+    return this.inventory.editor(req.currentUser.id, b, p, editorInput(input));
   }
   @Post('plans')
   @ApiConsumes('multipart/form-data')
@@ -226,3 +242,4 @@ export class InventoryController {
     return this.inventory.generate(req.currentUser.id, b, data, false);
   }
 }
+

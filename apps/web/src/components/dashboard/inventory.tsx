@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -543,7 +544,7 @@ export function Inventory({
             <p>Один чертёж можно использовать в нескольких квартирах.</p>
             <ul className="space-y-2">
               {plans.map((p) => (
-                <li key={p.id}>{p.name}</li>
+                <li key={p.id}>{p.name} — <Link className="text-link underline" href={`/geometry-editor/${building.id}/${p.id}`}>Редактировать 3D-планировку</Link></li>
               ))}
             </ul>
             <form
@@ -579,3 +580,4 @@ export function Inventory({
     </section>
   );
 }
+

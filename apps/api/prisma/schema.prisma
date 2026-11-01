@@ -96,6 +96,8 @@ model FloorPlan {
   drawingUrl      String?     @db.VarChar(2048)
   geometry        Json?
   geometryVersion Int?
+  editorRevision Int @default(0)
+  editorCalibration Json?
   developer       Developer   @relation(fields: [developerId], references: [id], onDelete: Restrict)
   apartments      Apartment[]
 
@@ -242,3 +244,4 @@ model Message {
  @@index([conversationId,createdAt,id])
  @@index([senderId,createdAt])
 }
+

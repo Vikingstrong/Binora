@@ -172,6 +172,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@binora/geometry':
+        specifier: workspace:*
+        version: link:../../packages/geometry
       '@nestjs/common':
         specifier: ^12.0.1
         version: 12.3.1(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -269,6 +272,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@binora/geometry':
+        specifier: workspace:*
+        version: link:../../packages/geometry
       '@react-three/fiber':
         specifier: ^9.8.2
         version: 9.8.2(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(three@0.186.1)
@@ -339,6 +345,12 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
+
+  packages/geometry:
+    devDependencies:
+      typescript:
+        specifier: ^6.0.2
+        version: 6.0.3
 
 packages:
 
@@ -12051,3 +12063,4 @@ snapshots:
       '@types/react': 19.3.0
       react: 19.3.0
       use-sync-external-store: 1.7.0(react@19.3.0)
+

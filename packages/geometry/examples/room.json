@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "units": "m",
+  "defaults": { "height": 2.8, "thickness": 0.2 },
+  "points": [
+    { "id": "a", "x": 0, "z": 0 },
+    { "id": "b", "x": 4, "z": 0 },
+    { "id": "c", "x": 4, "z": 3 },
+    { "id": "d", "x": 0, "z": 3 },
+    { "id": "e", "x": 2, "z": 0 },
+    { "id": "f", "x": 2, "z": 1.5 },
+    { "id": "g", "x": 1, "z": 2.5 }
+  ],
+  "walls": [
+    { "id": "ab", "startPointId": "a", "endPointId": "b" },
+    { "id": "bc", "startPointId": "b", "endPointId": "c" },
+    { "id": "cd", "startPointId": "c", "endPointId": "d" },
+    { "id": "da", "startPointId": "d", "endPointId": "a" },
+    { "id": "partition", "startPointId": "e", "endPointId": "f", "thickness": 0.1 },
+    { "id": "diagonal", "startPointId": "f", "endPointId": "g", "height": 2.5, "thickness": 0.1 }
+  ]
+}

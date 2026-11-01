@@ -1,3 +1,5 @@
+import { editorInput } from './plan-editor.dto.js';
+import { Prisma as PrismaValues } from '../generated/prisma/client.js';
 import {
   BadRequestException,
   ConflictException,
@@ -67,6 +69,27 @@ export class InventoryService {
         orderBy: { name: 'asc' },
       }),
     );
+  }
+  editor(actor: string, b: string, planId: string, input?: unknown) {
+    const data = input === undefined ? undefined : editorInput(input);
+    return this.run(actor, b, async (tx, building) => {
+      const where = { id: planId, developerId: building.developerId };
+      const plan = await tx.floorPlan.findFirst({ where });
+      if (!plan) throw new NotFoundException();
+      if (data) {
+        if (data.calibration && !plan.drawingUrl) throw new BadRequestException();
+        const changed = await tx.floorPlan.updateMany({
+          where: { ...where, editorRevision: data.revision },
+          data: { geometry: JSON.parse(JSON.stringify(data.geometry)) as Prisma.InputJsonValue,
+            geometryVersion: 1, editorRevision: { increment: 1 },
+            editorCalibration: data.calibration ?? PrismaValues.DbNull },
+        });
+        if (changed.count !== 1) throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
+      }
+      const result = await tx.floorPlan.findFirstOrThrow({ where });
+      return { id: result.id, name: result.name, drawingUrl: result.drawingUrl,
+        revision: result.editorRevision, geometry: result.geometry, calibration: result.editorCalibration };
+    });
   }
   createPlan(actor: string, b: string, name: string, url: string) {
     if (!name.trim() || name.length > 160) throw new BadRequestException();
@@ -235,3 +258,4 @@ export class InventoryService {
     });
   }
 }
+

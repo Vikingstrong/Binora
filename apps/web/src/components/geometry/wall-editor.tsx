@@ -1,0 +1,267 @@
+"use client";
+
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { parseGeometry, type FloorPlanGeometry } from "@binora/geometry";
+import { GeometryEditor, applyCommands, snapPosition, imageMetresPerPixel, type EditorCommand } from "@binora/geometry/editor";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { WallPreview } from "./wall-preview";
+
+type XY = { x: number; z: number };
+type Tool = "draw" | "select" | "scale";
+type Underlay = { src: string; width: number; height: number; scale: number; calibrated: boolean };
+const empty: FloorPlanGeometry = { version: 1, units: "m", defaults: { height: 2.8, thickness: 0.2 }, points: [], walls: [] };
+const initialView = { x: -1, z: -1, width: 12, height: 10 };
+
+export type SavedEditorProject = { id: string; name: string; drawingUrl: string | null; revision: number; geometry: FloorPlanGeometry | null; calibration: { width: number; height: number; scale: number } | null };
+export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; endpoint?: string }) {
+  const [editor, setEditor] = useState(() => new GeometryEditor(saved?.geometry ?? empty));
+  const [geometry, setGeometry] = useState<FloorPlanGeometry>(saved?.geometry ?? empty);
+  const [revision, setRevision] = useState(saved?.revision ?? 0);
+  const [saving, setSaving] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
+  const [draft, setDraft] = useState<FloorPlanGeometry | null>(null);
+  const [tool, setTool] = useState<Tool>("draw");
+  const [start, setStart] = useState<XY & { pointId?: string } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [underlay, setUnderlay] = useState<Underlay | null>(null);
+  const [calibration, setCalibration] = useState<XY[]>([]);
+  const [view, setView] = useState(initialView);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
+  const drag = useRef<{ id: string; pointer: number; position: XY; moved: boolean } | null>(null);
+  const imageRequest = useRef(0);
+  const board = useRef<SVGSVGElement>(null);
+  const current = draft ?? geometry;
+  const selectedWall = geometry.walls.find(wall => wall.id === selected);
+  const canDraw = !underlay || underlay.calibrated;
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    if (geometry.points.length || underlay) window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [geometry.points.length, underlay]);
+
+  useEffect(() => {
+    if (!saved?.drawingUrl) return;
+    let cancelled = false;
+    const image = new Image();
+    image.onload = () => {
+      if (cancelled) return;
+      const c = saved.calibration;
+      const next = { src: saved.drawingUrl!, width: image.naturalWidth, height: image.naturalHeight, scale: c?.scale ?? 0.01, calibrated: Boolean(c && c.width === image.naturalWidth && c.height === image.naturalHeight) };
+      setUnderlay(next); fit(saved.geometry ?? empty, next);
+    };
+    image.onerror = () => { if (!cancelled) setError("Не удалось загрузить сохранённый чертёж. Проверьте вход и обновите страницу."); };
+    image.src = saved.drawingUrl;
+    return () => { cancelled = true; };
+    // The project is fixed for this editor instance; route keys remount it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
+  async function saveProject() {
+    if (!endpoint || saving) return;
+    setSaving(true); setSavedMessage("");
+    try {
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json", "X-Binora-Request": "1" }, body: JSON.stringify({ revision, geometry: editor.geometry, calibration: underlay?.calibrated ? { width: underlay.width, height: underlay.height, scale: underlay.scale } : null }) });
+      if (response.status === 409) throw Error("Планировка изменена в другом окне. Скачайте свой JSON и заново откройте проект перед повторным сохранением.");
+      if (!response.ok) throw Error("Не удалось сохранить. Проверьте вход и права доступа.");
+      const result: SavedEditorProject = await response.json();
+      setRevision(result.revision); setSavedMessage(`Отправленная версия сохранена. Ревизия ${result.revision}. Если вы продолжали редактирование во время запроса, сохраните новые правки отдельно.`); setError(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Ошибка сохранения"); }
+    finally { setSaving(false); }
+  }
+  function checkDisplayBounds(plan: FloorPlanGeometry) {
+    if (plan.points.length > 1000 || plan.walls.length > 1000 || plan.points.some(p => Math.abs(p.x) > 10000 || Math.abs(p.z) > 10000) || plan.defaults.height > 1000 || plan.defaults.thickness > 1000 || plan.walls.some(w => (w.height ?? 0) > 1000 || (w.thickness ?? 0) > 1000)) {
+      throw Error("Для этого редактора допустимы до 1000 точек/стен, координаты в пределах 10 км и размеры стен до 1000 м");
+    }
+  }
+  function commit(commands: EditorCommand[]) {
+    try { checkDisplayBounds(applyCommands(editor.geometry, commands)); setGeometry(editor.execute(commands)); imageRequest.current++; setStart(null); setDraft(null); setError(null); return true; }
+    catch (cause) { setDraft(null); setError(cause instanceof Error ? cause.message : "Не удалось изменить планировку"); return false; }
+  }
+  function fit(plan = geometry, image = underlay) {
+    const xs = plan.points.map(point => point.x), zs = plan.points.map(point => point.z);
+    if (image) { xs.push(0, image.width * image.scale); zs.push(0, image.height * image.scale); }
+    if (!xs.length) { setView(initialView); return; }
+    const x = Math.min(...xs), z = Math.min(...zs);
+    setView({ x: x - 1, z: z - 1, width: Math.max(2, Math.max(...xs) - x) + 2, height: Math.max(2, Math.max(...zs) - z) + 2 });
+  }
+  function position(event: PointerEvent<SVGSVGElement>): XY | null {
+    const svg = board.current, matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) return null;
+    const point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
+    const result = point.matrixTransform(matrix.inverse());
+    return { x: result.x, z: result.y };
+  }
+  function tolerance() {
+    const m = board.current?.getScreenCTM();
+    return m ? 12 / Math.hypot(m.a, m.b) : 0.1;
+  }
+  function changeTool(next: Tool) { setTool(next); setStart(null); setDraft(null); setCalibration([]); }
+  function zoom(factor: number) {
+    setView(old => {
+      const width = Math.max(0.5, Math.min(100000, old.width * factor));
+      const height = old.height * width / old.width;
+      return { x: old.x + (old.width - width) / 2, z: old.z + (old.height - height) / 2, width, height };
+    });
+  }
+  function clickPlan(point: XY) {
+    if (tool === "scale") {
+      if (!underlay || point.x < 0 || point.z < 0 || point.x > underlay.width * underlay.scale || point.z > underlay.height * underlay.scale) { setError("Отметьте отрезок внутри изображения"); return; }
+      setCalibration(old => old.length >= 2 ? [point] : [...old, point]); return;
+    }
+    if (tool !== "draw" || !canDraw) return;
+    const snapped = snapPosition(geometry, point, { tolerance: tolerance(), origin: start ?? undefined, axis: true });
+    if (!start) { setStart(snapped); return; }
+    const commands: EditorCommand[] = [];
+    const from = start.pointId ?? crypto.randomUUID();
+    const to = snapped.pointId ?? crypto.randomUUID();
+    if (!start.pointId) commands.push({ type: "addPoint", point: { id: from, x: start.x, z: start.z } });
+    if (!snapped.pointId) commands.push({ type: "addPoint", point: { id: to, x: snapped.x, z: snapped.z } });
+    const wallId = crypto.randomUUID();
+    commands.push({ type: "addWall", wall: { id: wallId, startPointId: from, endPointId: to } });
+    if (commit(commands)) { setStart({ x: snapped.x, z: snapped.z, pointId: to }); setSelected(wallId); }
+  }
+  function move(event: PointerEvent<SVGSVGElement>) {
+    const active = drag.current;
+    if (!active || active.pointer !== event.pointerId) return;
+    const point = position(event); if (!point) return;
+    active.moved = true;
+    // Do not snap onto other points during dragging: merging is a separate operation.
+    const snapped = snapPosition(geometry, point, { tolerance: tolerance(), origin: geometry.points.find(p => p.id === active.id), axis: true, excludePointIds: geometry.points.map(p => p.id) });
+    active.position = snapped;
+    try { setDraft(applyCommands(geometry, [{ type: "movePoint", id: active.id, position: snapped }])); setError(null); }
+    catch (cause) { setDraft(null); setError(cause instanceof Error ? cause.message : "Недопустимая точка"); }
+  }
+  function release(event: PointerEvent<SVGSVGElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    const active = drag.current;
+    if (active) {
+      if (active.pointer !== event.pointerId) return;
+      drag.current = null;
+      if (active.moved) commit([{ type: "movePoint", id: active.id, position: active.position }]);
+      setDraft(null);
+    } else {
+      const point = position(event); if (point) clickPlan(point);
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+  async function loadImage(file: File) {
+    const request = ++imageRequest.current;
+    try {
+      if (geometry.points.length) throw Error("Подложку нужно загрузить до рисования стен. Сначала экспортируйте текущую работу.");
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) throw Error("Нужен PNG, JPEG или WebP до 8 МиБ");
+      const src = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(Error("Не удалось прочитать изображение")); reader.readAsDataURL(file); });
+      const image = new Image(); image.src = src; await image.decode();
+      if (!image.width || !image.height || image.width * image.height > 40_000_000) throw Error("Изображение слишком большое: максимум 40 млн пикселей");
+      if (request !== imageRequest.current) return;
+      const next = { src, width: image.naturalWidth, height: image.naturalHeight, scale: 0.01, calibrated: false };
+      setEditor(new GeometryEditor(empty)); setGeometry(empty); setUnderlay(next); fit(empty, next); changeTool("scale"); setError(null);
+    } catch (cause) { if (request === imageRequest.current) setError(cause instanceof Error ? cause.message : "Ошибка изображения"); }
+  }
+  async function importJSON(file: File) {
+    const request = ++imageRequest.current;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw Error("JSON должен быть не больше 2 МиБ");
+      const next = parseGeometry(JSON.parse(await file.text()));
+      if (request !== imageRequest.current) return;
+      checkDisplayBounds(next);
+      if ((editor.geometry.points.length || underlay) && !window.confirm("Заменить текущую работу импортированной планировкой? Подложка и история будут сброшены.")) return;
+      imageRequest.current++;
+      setEditor(new GeometryEditor(next)); setGeometry(next); if (!endpoint) setUnderlay(null); setSelected(null); changeTool("select"); fit(next, null); setError(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось импортировать JSON"); }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([editor.exportJSON()], { type: "application/json" }));
+    const link = document.createElement("a"); link.href = url; link.download = "binora-floor-plan.json"; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function history(redo = false) { imageRequest.current++; setGeometry(redo ? editor.redo() : editor.undo()); setStart(null); setDraft(null); setSelected(null); setError(null); }
+
+  return <div className="space-y-5">
+    <p className="rounded-lg border bg-muted p-4 text-sm">{endpoint ? "Проект связан с типовой планировкой. Сохраняйте изменения кнопкой «Сохранить на сервере». JSON остаётся отдельной резервной копией геометрии." : "Работа хранится только на этой странице. Перед закрытием скачайте JSON. Изображение и его масштаб в JSON не входят."} Для рисования по подложке сначала задайте масштаб.</p>
+    {endpoint && <div className="flex flex-wrap items-center gap-3"><Button disabled={saving} onClick={() => void saveProject()}>{saving ? "Сохраняем…" : "Сохранить на сервере"}</Button><p role="status" className="text-sm">{savedMessage}</p></div>}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <label className="space-y-2 text-sm">Подложка PNG / JPEG / WebP, до 8 МиБ<Input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(endpoint) || geometry.points.length > 0} onChange={e => { const file = e.target.files?.[0]; if (file) void loadImage(file); e.target.value = ""; }} /></label>
+      <label className="space-y-2 text-sm">Импорт планировки JSON<Input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; if (file) void importJSON(file); e.target.value = ""; }} /></label>
+    </div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Инструменты редактора">
+      <Button variant={tool === "draw" ? "default" : "outline"} disabled={!canDraw} onClick={() => changeTool("draw")}>Рисовать стены</Button>
+      <Button variant={tool === "select" ? "default" : "outline"} onClick={() => changeTool("select")}>Выбирать и двигать</Button>
+      <Button variant={tool === "scale" ? "default" : "outline"} disabled={!underlay || geometry.points.length > 0} onClick={() => changeTool("scale")}>Масштаб подложки</Button>
+      <Button variant="outline" disabled={!editor.canUndo} onClick={() => history()}>Отменить</Button>
+      <Button variant="outline" disabled={!editor.canRedo} onClick={() => history(true)}>Повторить</Button>
+      <Button variant="outline" onClick={() => { setStart(null); setCalibration([]); }}>Завершить линию</Button>
+      <Button variant="outline" onClick={download}>Скачать JSON</Button>
+    </div>
+    {tool === "scale" && <form className="flex flex-wrap items-end gap-3 rounded-lg border p-4" onSubmit={e => {
+      e.preventDefault();
+      try {
+        if (!underlay) throw Error("Сначала загрузите изображение");
+        const data = new FormData(e.currentTarget);
+        const pixels = [{ x: Number(data.get("px1")), z: Number(data.get("py1")) }, { x: Number(data.get("px2")), z: Number(data.get("py2")) }];
+        const scale = imageMetresPerPixel(pixels[0], pixels[1], Number(data.get("length")) / 100);
+        if (underlay.width * scale > 10000 || underlay.height * scale > 10000) throw Error("Размер подложки после масштабирования должен быть не больше 10 км");
+        const next = { ...underlay, scale, calibrated: true };
+        setEditor(new GeometryEditor(empty)); setGeometry(empty); setUnderlay(next); fit(empty, next); changeTool("draw"); setError(null);
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Ошибка масштаба"); }
+    }}><p className="w-full text-sm">Нажмите на два конца отрезка с известной длиной ({calibration.length}/2). Масштаб задаётся до рисования. Изображение должно быть без перспективных искажений. Можно ввести пиксельные координаты вручную. Применение масштаба сбрасывает историю.</p><fieldset key={JSON.stringify(calibration)} className="grid w-full gap-2 sm:grid-cols-4"><legend className="text-sm">Координаты от верхнего левого угла изображения, пиксели</legend>{(["px1", "py1", "px2", "py2"] as const).map((name, index) => <label className="text-sm" key={name}>{["Начало X", "Начало Y", "Конец X", "Конец Y"][index]}<Input name={name} type="number" min="0" max={index % 2 === 0 ? underlay?.width : underlay?.height} step="any" required defaultValue={calibration[Math.floor(index / 2)] && underlay ? (index % 2 === 0 ? calibration[Math.floor(index / 2)].x : calibration[Math.floor(index / 2)].z) / underlay.scale : ""} /></label>)}</fieldset><label className="space-y-2 text-sm">Известная длина, см<Input name="length" type="number" min="0.01" step="any" required /></label><Button type="submit">Применить масштаб</Button></form>}
+    {error && <p role="alert" className="rounded-lg border border-destructive p-3 text-sm text-destructive">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" onClick={() => zoom(0.75)}>Увеличить план</Button><Button variant="outline" onClick={() => zoom(1.333)}>Уменьшить план</Button><Button variant="outline" onClick={() => fit()}>Показать целиком</Button>
+      {([[-0.25, 0, "Левее"], [0.25, 0, "Правее"], [0, -0.25, "Выше"], [0, 0.25, "Ниже"]] as const).map(([x, z, label]) => <Button variant="outline" key={label} onClick={() => setView(v => ({ ...v, x: v.x + v.width * x, z: v.z + v.height * z }))}>{label}</Button>)}
+    </div>
+    <svg ref={board} viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`} className="h-[55vh] min-h-80 w-full touch-none rounded-xl border bg-card" aria-label="План: выберите инструмент и отметьте точки. Размеры доступны также в формах ниже." role="application" tabIndex={0}
+      onKeyDown={e => { if (e.key === "Escape") { setStart(null); setCalibration([]); } }}
+      onPointerDown={e => { if (e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={release}
+      onPointerCancel={() => { drag.current = null; setDraft(null); }} onLostPointerCapture={() => { drag.current = null; setDraft(null); }}>
+      {underlay && <image href={underlay.src} x="0" y="0" width={underlay.width * underlay.scale} height={underlay.height * underlay.scale} opacity="0.55" pointerEvents="none" />}
+      {current.walls.map(wall => {
+        const a = current.points.find(p => p.id === wall.startPointId)!, b = current.points.find(p => p.id === wall.endPointId)!;
+        return <g key={wall.id}><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={selected === wall.id ? "var(--primary)" : "var(--foreground)"} strokeWidth={wall.thickness ?? current.defaults.thickness} pointerEvents="none" /><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke="transparent" strokeWidth="24" vectorEffect="non-scaling-stroke" onPointerDown={e => { if (tool === "select") { e.stopPropagation(); setSelected(wall.id); } }} onPointerUp={e => { if (tool === "select") e.stopPropagation(); }} /><text x={(a.x + b.x) / 2} y={(a.z + b.z) / 2 - 0.1} fontSize={view.width / 70} fill="var(--foreground)" pointerEvents="none">{(Math.hypot(b.x - a.x, b.z - a.z) * 100).toFixed(0)} см</text></g>;
+      })}
+      {current.points.map(point => <circle key={point.id} cx={point.x} cy={point.z} r={view.width / 90} fill="var(--primary)" stroke="var(--card)" strokeWidth={view.width / 450} onPointerDown={e => {
+        if (tool !== "select" || !e.isPrimary || e.button !== 0) return;
+        e.stopPropagation(); board.current?.setPointerCapture(e.pointerId);
+        drag.current = { id: point.id, pointer: e.pointerId, position: point, moved: false };
+      }} />)}
+      {start && <circle cx={start.x} cy={start.z} r={view.width / 70} fill="none" stroke="var(--primary)" strokeWidth={view.width / 300} pointerEvents="none" />}
+      {calibration.map((point, index) => <circle key={index} cx={point.x} cy={point.z} r={view.width / 70} fill="var(--primary)" pointerEvents="none" />)}
+      {calibration.length === 2 && <line x1={calibration[0].x} y1={calibration[0].z} x2={calibration[1].x} y2={calibration[1].z} stroke="var(--primary)" strokeWidth={view.width / 250} pointerEvents="none" />}
+    </svg>
+    <p className="text-sm text-muted-foreground">{tool === "draw" ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку." : tool === "select" ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены." : "Отметьте два конца известного отрезка."} Все подписи длин — по средней линии.</p>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <form className="space-y-3 rounded-lg border p-4" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); commit([{ type: "setDefaults", height: Number(data.get("height")) / 100, thickness: Number(data.get("thickness")) / 100 }]); }} key={`${geometry.defaults.height}-${geometry.defaults.thickness}`}>
+        <h2 className="font-semibold">Общие параметры</h2><label className="block text-sm">Высота стен, см<Input type="number" name="height" step="any" min="0.01" defaultValue={geometry.defaults.height * 100} required /></label><label className="block text-sm">Толщина стен, см<Input type="number" name="thickness" step="any" min="0.01" defaultValue={geometry.defaults.thickness * 100} required /></label><Button type="submit">Применить параметры</Button>
+      </form>
+      <div className="space-y-3 rounded-lg border p-4">
+        <h2 className="font-semibold">Выбранная стена</h2>
+        <select className="h-11 w-full rounded-lg border bg-field px-3 text-field-foreground" aria-label="Выбрать стену" value={selectedWall?.id ?? ""} onChange={e => { setSelected(e.target.value || null); setStart(null); }}><option value="">Выберите стену</option>{geometry.walls.map((wall, index) => <option key={wall.id} value={wall.id}>Стена {index + 1}</option>)}</select>
+        {selectedWall && <WallFields key={`${selectedWall.id}-${JSON.stringify(geometry)}`} geometry={geometry} wallId={selectedWall.id} commit={commit} />}
+      </div>
+    </div>
+    <details className="rounded-lg border p-4"><summary className="cursor-pointer font-semibold">Точный ввод точек без рисования</summary><p className="my-3 text-sm text-muted-foreground">Можно создать стену с клавиатуры: добавьте точки, затем соедините их. Координаты вводятся в сантиметрах.</p>
+      <form className="grid gap-2 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); if (commit([{ type: "addPoint", point: { id: crypto.randomUUID(), x: Number(data.get("x")) / 100, z: Number(data.get("z")) / 100 } }])) e.currentTarget.reset(); }}><label className="text-sm">X, см<Input name="x" type="number" step="any" required /></label><label className="text-sm">Z, см<Input name="z" type="number" step="any" required /></label><Button type="submit" disabled={!canDraw}>Добавить точку</Button></form>
+      <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); commit([{ type: "addWall", wall: { id: crypto.randomUUID(), startPointId: String(data.get("from")), endPointId: String(data.get("to")) } }]); }}>
+        {(["from", "to"] as const).map(name => <label key={name} className="text-sm">{name === "from" ? "Начало" : "Конец"}<select name={name} className="mx-2 h-11 rounded-lg border bg-field text-field-foreground" required>{geometry.points.map((p, i) => <option key={p.id} value={p.id}>Точка {i + 1}: {(p.x * 100).toFixed(1)}, {(p.z * 100).toFixed(1)} см</option>)}</select></label>)}<Button type="submit" disabled={!canDraw || geometry.points.length < 2}>Соединить точки</Button>
+      </form>
+      <div className="mt-3 space-y-2">{geometry.points.map((point, index) => <form key={`${point.id}-${point.x}-${point.z}`} className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); commit([{ type: "movePoint", id: point.id, position: { x: Number(data.get("x")) / 100, z: Number(data.get("z")) / 100 } }]); }}><span className="text-sm">Точка {index + 1}</span><label className="text-sm">X, см<Input name="x" className="w-32" type="number" step="any" defaultValue={point.x * 100} required /></label><label className="text-sm">Z, см<Input name="z" className="w-32" type="number" step="any" defaultValue={point.z * 100} required /></label><Button type="submit" variant="outline">Переместить</Button><Button type="button" variant="outline" onClick={() => commit([{ type: "removePoint", id: point.id }])}>Удалить точку {index + 1}</Button></form>)}</div>
+    </details>
+    <Button variant="outline" onClick={() => setPreview(value => !value)}>{preview ? "Скрыть 3D" : "Показать 3D"}</Button>
+    {preview && <WallPreview geometry={geometry} />}
+  </div>;
+}
+
+function WallFields({ geometry, wallId, commit }: { geometry: FloorPlanGeometry; wallId: string; commit: (commands: EditorCommand[]) => boolean }) {
+  const wall = geometry.walls.find(value => value.id === wallId)!;
+  const a = geometry.points.find(p => p.id === wall.startPointId)!, b = geometry.points.find(p => p.id === wall.endPointId)!;
+  return <form className="space-y-3" onSubmit={e => {
+    e.preventDefault(); const data = new FormData(e.currentTarget);
+    commit([{ type: "setWallLength", id: wall.id, length: Number(data.get("length")) / 100 }, { type: "setWallDimensions", id: wall.id, height: data.get("height") === "" ? null : Number(data.get("height")) / 100, thickness: data.get("thickness") === "" ? null : Number(data.get("thickness")) / 100 }]);
+  }}>
+    <label className="block text-sm">Длина по средней линии, см<Input name="length" type="number" step="any" min="0.01" defaultValue={Math.hypot(b.x - a.x, b.z - a.z) * 100} required /></label>
+    <p className="text-sm text-muted-foreground">Изменение длины двигает конец стены и связанные с ним стены. Пустая высота или толщина использует общие параметры.</p>
+    <label className="block text-sm">Высота, см<Input name="height" type="number" step="any" min="0.01" defaultValue={wall.height === undefined ? "" : wall.height * 100} /></label>
+    <label className="block text-sm">Толщина, см<Input name="thickness" type="number" step="any" min="0.01" defaultValue={wall.thickness === undefined ? "" : wall.thickness * 100} /></label>
+    <div className="flex flex-wrap gap-2"><Button type="submit">Изменить стену</Button><Button type="button" variant="outline" onClick={() => commit([{ type: "removeWall", id: wall.id }])}>Удалить стену</Button></div>
+  </form>;
+}

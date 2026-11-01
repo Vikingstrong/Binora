@@ -3,10 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./examples/room.json": "./examples/room.json",
+    "./editor": "./src/editor.ts"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "typescript": "^6.0.2" }
+  "devDependencies": {
+    "typescript": "^6.0.2"
+  }
 }

@@ -8,6 +8,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        whatsapp: "font-bold",
         default: "bg-primary text-primary-foreground font-bold hover:bg-primary-hover active:bg-primary-active",
         outline:
           "border-input bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground active:bg-secondary-hover aria-expanded:bg-accent",

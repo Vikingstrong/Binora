@@ -292,3 +292,13 @@
   }
 }
 :root, .dark { --whatsapp: #167c42; --whatsapp-hover: #116535; --whatsapp-foreground: #ffffff; }
+
+/* Explicit button variant keeps the brand background independent of utility merging. */
+[data-slot="button"][data-variant="whatsapp"] {
+  background-color: var(--whatsapp);
+  color: var(--whatsapp-foreground);
+}
+[data-slot="button"][data-variant="whatsapp"]:hover,
+[data-slot="button"][data-variant="whatsapp"]:active {
+  background-color: var(--whatsapp-hover);
+}

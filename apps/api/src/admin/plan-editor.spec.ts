@@ -70,3 +70,15 @@ describe('Editor input validation', () => {
     for (const value of [{ ...input(), revision: -1 }, { ...input(), revision: 0.5 }, { ...input(), revision: 2147483647 }, { ...input(), geometry: { ...geometry, units: 'cm' } }, { ...input(), unexpected: true }, { ...input(), calibration: { width: 2500, height: 100, scale: 1 } }, { ...input(), calibration: { width: 100, height: 100, scale: Infinity } }, { ...input(), calibration: { width: 100, height: 100, scale: -1 } }, { ...input(), calibration: { width: 100, height: 100, scale: 1, url: 'https://example.com' } }]) expect(() => editorInput(value)).toThrow();
   });
 });
+
+describe('underlay placement', () => {
+  it('accepts offsets and preserves old calibration payloads', () => {
+    const calibration = { width: 100, height: 200, scale: 0.01, x: -2.5, z: 3 };
+    expect(editorInput({ ...input(), calibration }).calibration).toEqual(calibration);
+    expect(editorInput({ ...input(), calibration: { width: 100, height: 200, scale: 0.01 } }).calibration).toEqual({ width: 100, height: 200, scale: 0.01 });
+  });
+  it('rejects invalid and out-of-range offsets', () => {
+    for (const x of [NaN, Infinity, '2', null, 10001, -10001])
+      expect(() => editorInput({ ...input(), calibration: { width: 100, height: 100, scale: 0.01, x } })).toThrow();
+  });
+});

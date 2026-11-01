@@ -14,11 +14,20 @@ const empty: FloorPlanGeometry = { version: 1, units: "m", defaults: { height: 2
 const initialView = { x: -1, z: -1, width: 12, height: 10 };
 
 export type SavedEditorProject = { id: string; name: string; drawingUrl: string | null; revision: number; geometry: FloorPlanGeometry | null; calibration: { width: number; height: number; scale: number; x?: number; z?: number } | null };
+function projectSnapshot(geometry: FloorPlanGeometry | null, calibration: SavedEditorProject["calibration"]) {
+  return JSON.stringify({ geometry: geometry ?? empty, calibration: calibration ? {
+    width: calibration.width, height: calibration.height, scale: calibration.scale,
+    x: calibration.x ?? 0, z: calibration.z ?? 0,
+  } : null }, (_key, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
+}
 export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; endpoint?: string }) {
   const [editor, setEditor] = useState(() => new GeometryEditor(saved?.geometry ?? empty));
   const [geometry, setGeometry] = useState<FloorPlanGeometry>(saved?.geometry ?? empty);
   const [revision, setRevision] = useState(saved?.revision ?? 0);
   const [saving, setSaving] = useState(false);
+  const [underlayLoading, setUnderlayLoading] = useState(Boolean(saved?.drawingUrl));
+  const [savedSnapshot, setSavedSnapshot] = useState(() => projectSnapshot(saved?.geometry ?? null, saved?.calibration ?? null));
   const [savedMessage, setSavedMessage] = useState("");
   const [draft, setDraft] = useState<FloorPlanGeometry | null>(null);
   const [tool, setTool] = useState<Tool>("draw");
@@ -37,11 +46,13 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
   const current = draft ?? geometry;
   const selectedWall = geometry.walls.find(wall => wall.id === selected);
   const canDraw = !underlay || underlay.calibrated;
+  const currentCalibration = underlay?.calibrated ? { width: underlay.width, height: underlay.height, scale: underlay.scale, x: underlay.x, z: underlay.z } : underlay ? null : saved?.calibration ?? null;
+  const dirty = !underlayLoading && projectSnapshot(geometry, currentCalibration) !== savedSnapshot;
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    if (geometry.points.length || underlay) window.addEventListener("beforeunload", warn);
+    if (endpoint ? dirty : geometry.points.length || underlay) window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [geometry.points.length, underlay]);
+  }, [dirty, endpoint, geometry.points.length, underlay]);
 
   useEffect(() => {
     if (!saved?.drawingUrl) return;
@@ -51,23 +62,23 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
       if (cancelled) return;
       const c = saved.calibration;
       const next = { src: saved.drawingUrl!, width: image.naturalWidth, height: image.naturalHeight, scale: c?.scale ?? 0.01, x:c?.x ?? 0, z:c?.z ?? 0, calibrated: Boolean(c && c.width === image.naturalWidth && c.height === image.naturalHeight) };
-      setUnderlay(next); fit(saved.geometry ?? empty, next);
+      setUnderlay(next); setUnderlayLoading(false); fit(saved.geometry ?? empty, next);
     };
-    image.onerror = () => { if (!cancelled) setError("Не удалось загрузить сохранённый чертёж. Проверьте вход и обновите страницу."); };
+    image.onerror = () => { if (!cancelled) { setUnderlayLoading(false); setError("Не удалось загрузить сохранённый чертёж. Проверьте вход и обновите страницу."); } };
     image.src = saved.drawingUrl;
     return () => { cancelled = true; };
     // The project is fixed for this editor instance; route keys remount it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
   async function saveProject() {
-    if (!endpoint || saving) return;
+    if (!endpoint || saving || !dirty || underlayLoading || draft || underlayDrag.current) return;
     setSaving(true); setSavedMessage("");
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json", "X-Binora-Request": "1" }, body: JSON.stringify({ revision, geometry: editor.geometry, calibration: underlay?.calibrated ? { width: underlay.width, height: underlay.height, scale: underlay.scale, x:underlay.x, z:underlay.z } : null }) });
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json", "X-Binora-Request": "1" }, body: JSON.stringify({ revision, geometry: editor.geometry, calibration: currentCalibration }) });
       if (response.status === 409) throw Error("Планировка изменена в другом окне. Скачайте свой JSON и заново откройте проект перед повторным сохранением.");
       if (!response.ok) throw Error("Не удалось сохранить. Проверьте вход и права доступа.");
       const result: SavedEditorProject = await response.json();
-      setRevision(result.revision); setSavedMessage(`Отправленная версия сохранена. Ревизия ${result.revision}. Если вы продолжали редактирование во время запроса, сохраните новые правки отдельно.`); setError(null);
+      setRevision(result.revision); setSavedSnapshot(projectSnapshot(result.geometry, result.calibration)); setSavedMessage(`Отправленная версия сохранена. Ревизия ${result.revision}. Если вы продолжали редактирование во время запроса, сохраните новые правки отдельно.`); setError(null);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Ошибка сохранения"); }
     finally { setSaving(false); }
   }
@@ -215,7 +226,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
 
   return <div className="space-y-5">
     <p className="rounded-lg border bg-muted p-4 text-sm">{endpoint ? "Проект связан с типовой планировкой. Сохраняйте изменения кнопкой «Сохранить на сервере». JSON остаётся отдельной резервной копией геометрии." : "Работа хранится только на этой странице. Перед закрытием скачайте JSON. Изображение и его масштаб в JSON не входят."} Для рисования по подложке сначала задайте масштаб.</p>
-    {endpoint && <div className="flex flex-wrap items-center gap-3"><Button disabled={saving} onClick={() => void saveProject()}>{saving ? "Сохраняем…" : "Сохранить на сервере"}</Button><p role="status" className="text-sm">{savedMessage}</p></div>}
+    {endpoint && <div className="flex flex-wrap items-center gap-3"><Button disabled={saving || !dirty || underlayLoading || Boolean(draft)} onClick={() => void saveProject()}>{saving ? "Сохраняем…" : "Сохранить на сервере"}</Button><p role="status" className="text-sm">{underlayLoading ? "Загрузка подложки…" : dirty ? "Есть несохранённые изменения." : savedMessage || "Нет несохранённых изменений."}</p></div>}
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="space-y-2 text-sm">Подложка PNG / JPEG / WebP, до 8 МиБ<Input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(endpoint) || geometry.points.length > 0} onChange={e => { const file = e.target.files?.[0]; if (file) void loadImage(file); e.target.value = ""; }} /></label>
       <label className="space-y-2 text-sm">Импорт планировки JSON<Input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; if (file) void importJSON(file); e.target.value = ""; }} /></label>

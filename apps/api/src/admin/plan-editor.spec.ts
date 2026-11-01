@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/prisma/client.js';
 import { InventoryService } from './inventory.service.js';
 import { editorInput } from './plan-editor.dto.js';
 import type { PrismaService } from '../database/prisma.service.js';
@@ -20,7 +21,7 @@ describe('Plan editor persistence and permissions', () => {
         findFirstOrThrow: async () => plan,
         updateMany: async ({ where, data }: { where: { editorRevision: number }; data: Record<string, unknown> }) => {
           if (where.editorRevision !== plan.editorRevision) return { count: 0 };
-          writes++; plan = { ...plan, ...data, editorRevision: Number(plan.editorRevision) + 1 }; return { count: 1 };
+          writes++; plan = { ...plan, ...data, editorCalibration: data.editorCalibration === Prisma.DbNull ? null : data.editorCalibration, editorRevision: Number(plan.editorRevision) + 1 }; return { count: 1 };
         },
       },
     };
@@ -29,6 +30,14 @@ describe('Plan editor persistence and permissions', () => {
   it('reads an empty project and saves geometry with a revision', async () => {
     expect(await service.editor('actor', 'building', 'plan')).toMatchObject({ revision: 0, geometry: null });
     expect(await service.editor('actor', 'building', 'plan', input())).toMatchObject({ revision: 1, geometry });
+    expect(writes).toBe(1);
+  });
+  it('does not rewrite identical JSON, including a different object key order', async () => {
+    await service.editor('actor', 'building', 'plan', input());
+    const reordered = { ...input(), revision: 1, geometry: { walls: [], points: [], defaults: { thickness: 0.2, height: 2.8 }, units: 'm', version: 1 } };
+    await expect(service.editor('actor', 'building', 'plan', reordered)).resolves.toMatchObject({ revision: 1, geometry });
+    expect(writes).toBe(1);
+    await expect(service.editor('actor', 'building', 'plan', input())).rejects.toMatchObject({ status: 409 });
     expect(writes).toBe(1);
   });
   it('rejects a stale revision without overwriting saved geometry', async () => {

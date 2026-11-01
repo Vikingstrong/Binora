@@ -1,4 +1,5 @@
 "use client";
+import { HomepageCompanies } from "./homepage-companies";
 import { ConstructionEditor } from "./construction-editor";
 import Link from "next/link";
 import { CompanyProfileForm } from "./company-profile-form";
@@ -557,6 +558,7 @@ function Settings() {
         title="Настройки платформы"
         crumbs={[{ label: "Кабинет" }, { label: "Настройки платформы" }]}
       />
+      <HomepageCompanies />
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2>Передача управления</h2>
         <p className="max-w-xl text-sm leading-6 text-muted-foreground">

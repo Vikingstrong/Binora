@@ -9,14 +9,14 @@ import type { ConstructionData } from "./dashboard/construction-fields";
 import type { Photo } from "./auth/photo-gallery";
 import { PublicGallery } from "./public-gallery";
 import { PublicRetry } from "./public-retry";
-type Company = {
+export type Company = {
   id: string;
   name: string;
   description: string;
   photos: Photo[];
   logo: CompanyLogo | null;
 };
-type Project = Omit<Company, "logo"> &
+export type Project = Omit<Company, "logo"> &
   ConstructionData & {
     city: string;
     address: string;
@@ -28,7 +28,7 @@ type Project = Omit<Company, "logo"> &
       whatsapp: string | null;
     };
   };
-async function get<T>(path: string): Promise<T> {
+export async function get<T>(path: string): Promise<T> {
   const origin = new URL(
     process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000",
   );
@@ -96,7 +96,7 @@ function Status({ project }: { project: ConstructionData }) {
     </span>
   );
 }
-function ProjectCards({ projects }: { projects: Project[] }) {
+export function ProjectCards({ projects }: { projects: Project[] }) {
   return (
     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
       {projects.map((project) => (

@@ -33,14 +33,14 @@ const photos = {
   select: photoSelect,
   orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
 } satisfies Prisma.Developer$photosArgs;
-const companySelect = {
+export const companySelect = {
   description: true,
   id: true,
   name: true,
   photos: { ...photos, where: { projectId: null } },
   logo: { select: logoSelect },
 } as const;
-const projectSelect = {
+export const projectSelect = {
   id: true,
   name: true,
   city: true,
@@ -59,7 +59,7 @@ const projectSelect = {
   },
   photos,
 } as const;
-const photoDto = (p: {
+export const photoDto = (p: {
   id: string;
   altText: string;
   width: number;

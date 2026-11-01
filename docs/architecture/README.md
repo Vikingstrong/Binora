@@ -35,3 +35,6 @@ Web и будущий mobile используют один API. Серверны
 Состояние строительства ЖК отделено от публикации: [ADR-0005](decisions/0005-project-construction.md), [контракт API](../specs/project-construction-api.md). Подготовлена добавочная миграция; текущая БД изменяется только с разрешения пользователя.
 
 Единая форма компании и серверная загрузка публичных страниц: [ADR-0006](decisions/0006-company-profile-and-public-pages.md).
+
+
+Основа 3D: [ADR-0010 — метры](decisions/0010-geometry-units.md), [ADR-0011 — общие точки и расчёт стен](decisions/0011-wall-geometry.md). Пакет `@binora/geometry` выполняет валидацию и чистый расчёт параметров блоков по [спецификации](../specs/floor-plan-geometry.md). Сцена, редактор и API сохранения ещё не реализованы.

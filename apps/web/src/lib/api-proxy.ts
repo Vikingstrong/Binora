@@ -8,9 +8,9 @@ const allowed: Record<string, RegExp> = {
   PUT: new RegExp(`^admins/${uuid}$`),
 };
 const ownerAllowed: Record<string, RegExp> = {
-  GET: new RegExp(`^(users|developers|developers/${uuid}/projects)$`),
+  GET: new RegExp(`^(homepage|users|developers|developers/${uuid}/projects)$`),
   POST: new RegExp(`^(developers|developers/${uuid}/projects)$`),
-  PUT: new RegExp(`^developers/${uuid}(/projects/${uuid})?$`),
+  PUT: new RegExp(`^(homepage|developers/${uuid}(/projects/${uuid})?)$`),
 };
 const adminAllowed: Record<string, RegExp> = {
   DELETE: new RegExp(`^buildings/${uuid}/photos/${uuid}$`),

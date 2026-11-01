@@ -1,3 +1,4 @@
+import { CatalogController } from './catalog.controller.js';
 import { InventoryMediaController } from './inventory-media.controller.js';
 import { ImageProcessor } from './image-processor.js';
 import { LogoService } from './logo.service.js';
@@ -10,7 +11,12 @@ import { MediaService } from './media.service.js';
 import { LocalPhotoStorage } from './local-photo-storage.js';
 @Module({
   imports: [AuthModule, DatabaseModule],
-  controllers: [MediaController, PublicationsController, InventoryMediaController],
+  controllers: [
+    CatalogController,
+    MediaController,
+    PublicationsController,
+    InventoryMediaController,
+  ],
   providers: [
     MediaService,
     LocalPhotoStorage,

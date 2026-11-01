@@ -15,7 +15,7 @@ const ownerAllowed: Record<string, RegExp> = {
 const adminAllowed: Record<string, RegExp> = {
   DELETE: new RegExp(`^buildings/${uuid}/photos/${uuid}$`),
   GET: new RegExp(
-    `^(buildings/${uuid}/(floors|plans|plans/${uuid}/editor|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
+    `^(buildings/${uuid}/(floors|plans|plans/${uuid}/(editor|drawing)|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
   ),
   POST: new RegExp(
     `^(projects/${uuid}/buildings|buildings/${uuid}/(preview|generate|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,

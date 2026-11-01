@@ -9,7 +9,7 @@ export class PlanEditorInputDto {
 export class PlanEditorDto {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
-  @ApiProperty({ nullable: true, type: String }) drawingUrl!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'Защищённый URL подложки редактора; требует сессию Admin/Owner' }) drawingUrl!: string | null;
   @ApiProperty({ minimum: 0 }) revision!: number;
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: true }) geometry!: object | null;
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: { type: 'number' } }) calibration!: object | null;

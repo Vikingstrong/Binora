@@ -81,6 +81,17 @@ export class InventoryController {
     @Param('planId', ParseUUIDPipe) p: string, @Body() input: unknown) {
     return this.inventory.editor(req.currentUser.id, b, p, editorInput(input));
   }
+  @Get('plans/:planId/drawing')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ description: 'Приватная подложка редактора, image/webp' })
+  async drawing(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string, @Res() res: Response) {
+    const key = await this.inventory.drawing(req.currentUser.id, b, p);
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(await this.storage.get(key));
+  }
   @Post('plans')
   @ApiConsumes('multipart/form-data')
   @ApiBody({

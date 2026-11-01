@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { editorInput } from './plan-editor.dto.js';
 import { Prisma as PrismaValues } from '../generated/prisma/client.js';
 import {
@@ -76,8 +77,19 @@ export class InventoryService {
       const where = { id: planId, developerId: building.developerId };
       const plan = await tx.floorPlan.findFirst({ where });
       if (!plan) throw new NotFoundException();
+      const view = (result: typeof plan) => ({ id: result.id, name: result.name,
+        drawingUrl: result.drawingUrl ? `/api/admin/buildings/${b}/plans/${planId}/drawing` : null,
+        revision: result.editorRevision, geometry: result.geometry, calibration: result.editorCalibration });
       if (data) {
         if (data.calibration && !plan.drawingUrl) throw new BadRequestException();
+        // Check revision even for an identical payload: a stale tab must reload.
+        if (plan.editorRevision !== data.revision)
+          throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
+        // JSONB object key order is irrelevant. Repeated saves must not rewrite
+        // the same snapshot or advance its optimistic concurrency token.
+        if (isDeepStrictEqual(plan.geometry, data.geometry) &&
+            isDeepStrictEqual(plan.editorCalibration, data.calibration) && plan.geometryVersion === 1)
+          return view(plan);
         const changed = await tx.floorPlan.updateMany({
           where: { ...where, editorRevision: data.revision },
           data: { geometry: JSON.parse(JSON.stringify(data.geometry)) as Prisma.InputJsonValue,
@@ -86,9 +98,16 @@ export class InventoryService {
         });
         if (changed.count !== 1) throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
       }
-      const result = await tx.floorPlan.findFirstOrThrow({ where });
-      return { id: result.id, name: result.name, drawingUrl: result.drawingUrl,
-        revision: result.editorRevision, geometry: result.geometry, calibration: result.editorCalibration };
+      const result = data ? await tx.floorPlan.findFirstOrThrow({ where }) : plan;
+      return view(result);
+    });
+  }
+  drawing(actor: string, b: string, planId: string) {
+    return this.run(actor, b, async (tx, building) => {
+      const plan = await tx.floorPlan.findFirst({ where: { id: planId, developerId: building.developerId }, select: { drawingUrl: true } });
+      const key = plan?.drawingUrl?.match(/^\/api\/media\/drawings\/([0-9a-f-]{36}\.webp)$/)?.[1];
+      if (!key) throw new NotFoundException();
+      return key;
     });
   }
   createPlan(actor: string, b: string, name: string, url: string) {

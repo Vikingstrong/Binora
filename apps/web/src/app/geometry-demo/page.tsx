@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PublicPage } from "@/components/layout/public-page";
 import { WallPreview } from "@/components/geometry/wall-preview";
 
@@ -11,6 +12,7 @@ export default function GeometryDemoPage() {
           Комната 4 × 3 м по средним линиям стен, перегородка и диагональная стена.
           Это учебный пример, а не реальная квартира. Высота основных стен — 2,8 м.
         </p>
+        <Link className="inline-block text-link underline" href="/geometry-editor">Открыть редактор стен</Link>
         <WallPreview />
         <p className="text-sm text-muted-foreground">
           Стены пока соединяются с перекрытием. Проёмы и прогулка внутри появятся на следующих этапах.

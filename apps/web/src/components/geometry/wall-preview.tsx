@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
-import { generateWallBoxes } from "@binora/geometry";
+import { generateWallBoxes, type FloorPlanGeometry } from "@binora/geometry";
 import plan from "@binora/geometry/examples/room.json";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 
 type Action = "reset" | "top" | "left" | "right" | "in" | "out";
 
-export function WallPreview() {
+export function WallPreview({ geometry = plan }: { geometry?: FloorPlanGeometry | typeof plan }) {
   const host = useRef<HTMLDivElement>(null);
   const command = useRef<((action: Action) => void) | null>(null);
   const { resolvedTheme } = useTheme();
@@ -36,9 +36,21 @@ export function WallPreview() {
     container.appendChild(renderer.domElement);
     renderer.domElement.style.touchAction = "none";
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(2, 1, 1.5);
-    controls.minDistance = 3;
-    controls.maxDistance = 22;
+    const boxes = generateWallBoxes(geometry);
+    const bounds = new THREE.Box3();
+    for (const wall of boxes) {
+      const box = new THREE.Box3(new THREE.Vector3(-wall.size[0] / 2, -wall.size[1] / 2, -wall.size[2] / 2), new THREE.Vector3(wall.size[0] / 2, wall.size[1] / 2, wall.size[2] / 2));
+      const matrix = new THREE.Matrix4().makeRotationY(wall.rotationY);
+      matrix.setPosition(...wall.position);
+      bounds.union(box.applyMatrix4(matrix));
+    }
+    const center = bounds.isEmpty() ? new THREE.Vector3(0, 1, 0) : bounds.getCenter(new THREE.Vector3());
+    const span = bounds.isEmpty() ? 6 : Math.max(bounds.getSize(new THREE.Vector3()).length(), 2);
+    camera.far = Math.max(100, span * 20);
+    camera.near = Math.max(0.01, span / 1000);
+    controls.target.copy(center);
+    controls.minDistance = span * 0.25;
+    controls.maxDistance = span * 5;
     controls.maxPolarAngle = Math.PI / 2;
     controls.enableDamping = false;
     const render = () => renderer.render(scene, camera);
@@ -48,7 +60,7 @@ export function WallPreview() {
     scene.add(light);
     const material = new THREE.MeshStandardMaterial({ color: color("--muted-foreground"), roughness: 0.85 });
     const geometries: THREE.BufferGeometry[] = [];
-    for (const wall of generateWallBoxes(plan)) {
+    for (const wall of boxes) {
       const geometry = new THREE.BoxGeometry(...wall.size);
       geometries.push(geometry);
       const mesh = new THREE.Mesh(geometry, material);
@@ -56,20 +68,20 @@ export function WallPreview() {
       mesh.rotation.y = wall.rotationY;
       scene.add(mesh);
     }
-    const grid = new THREE.GridHelper(12, 12, color("--muted-foreground"), color("--border"));
-    grid.position.set(2, -0.01, 1.5);
+    const grid = new THREE.GridHelper(Math.max(12, Math.ceil(span * 2)), Math.min(100, Math.max(12, Math.ceil(span * 2))), color("--muted-foreground"), color("--border"));
+    grid.position.set(center.x, -0.01, center.z);
     scene.add(grid);
     const act = (action: Action) => {
       if (action === "reset" || action === "top") {
-        controls.target.set(2, 1, 1.5);
-        if (action === "top") camera.position.set(2, 13, 1.501);
-        else camera.position.set(8, 7, 10);
+        controls.target.copy(center);
+        const offset = action === "top" ? new THREE.Vector3(0, span * 1.7, span * 0.0001) : new THREE.Vector3(span, span, span);
+        camera.position.copy(center).add(offset);
       } else {
         const offset = camera.position.clone().sub(controls.target);
         if (action === "left" || action === "right") {
           offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), action === "left" ? -Math.PI / 8 : Math.PI / 8);
         } else {
-          offset.setLength(THREE.MathUtils.clamp(offset.length() * (action === "in" ? 0.8 : 1.25), 3, 22));
+          offset.setLength(THREE.MathUtils.clamp(offset.length() * (action === "in" ? 0.8 : 1.25), controls.minDistance, controls.maxDistance));
         }
         camera.position.copy(controls.target).add(offset);
       }
@@ -110,7 +122,7 @@ export function WallPreview() {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [resolvedTheme, attempt]);
+  }, [resolvedTheme, attempt, geometry]);
 
   return (
     <div className="space-y-3">
@@ -120,12 +132,12 @@ export function WallPreview() {
         ))}
       </div>
       <div className="relative overflow-hidden rounded-xl border bg-card">
-        <div ref={host} className="h-[60vh] min-h-80 max-h-[640px] w-full" role="img" aria-label="3D-модель: четыре стены комнаты, перегородка и диагональная стена" />
+        <div ref={host} className="h-[60vh] min-h-80 max-h-[640px] w-full" role="img" aria-label="3D-модель стен текущей планировки" />
         {error && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-6 text-center" role="alert">
           <p>{error}</p><Button onClick={() => { setError(null); setAttempt(value => value + 1); }}>Повторить</Button>
         </div>}
       </div>
-      <p className="text-sm text-muted-foreground">Перетаскивайте одним пальцем или мышью для вращения; двумя пальцами или колёсиком — для масштаба. Кнопки доступны с клавиатуры. Шаг сетки — 1 метр.</p>
+      <p className="text-sm text-muted-foreground">Перетаскивайте одним пальцем или мышью для вращения; двумя пальцами или колёсиком — для масштаба. Кнопки доступны с клавиатуры. Сетка помогает оценить масштаб сцены.</p>
     </div>
   );
 }

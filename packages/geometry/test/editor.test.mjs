@@ -121,3 +121,12 @@ test('invalid snapping and history limits are rejected', () => {
   assert.throws(() => snapPosition(empty(), { x: 0, z: 0 }, { tolerance: 1, origin: { x: Infinity, z: 0 } }));
   for (const limit of [0, -1, 1.5, 1001, NaN]) assert.throws(() => new GeometryEditor(empty(), limit));
 });
+
+test('image calibration maps measured pixels to metres independently of direction', async () => {
+  const { imageMetresPerPixel } = await import('../src/editor.ts');
+  assert.equal(imageMetresPerPixel({ x: 10, z: 20 }, { x: 310, z: 420 }, 5), 0.01);
+  assert.equal(imageMetresPerPixel({ x: 310, z: 420 }, { x: 10, z: 20 }, 5), 0.01);
+  for (const [end, length] of [[{ x: 0, z: 0 }, 5], [{ x: 0.2, z: 0 }, 5], [{ x: 100, z: 0 }, -1], [{ x: Infinity, z: 0 }, 5]]) {
+    assert.throws(() => imageMetresPerPixel({ x: 0, z: 0 }, end, length));
+  }
+});

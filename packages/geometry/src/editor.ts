@@ -173,3 +173,16 @@ export class GeometryEditor {
   }
   exportJSON(): string { return JSON.stringify(this.#present, null, 2); }
 }
+
+/** Linear calibration of an undistorted image from a known segment. */
+export function imageMetresPerPixel(start: Position, end: Position, lengthMetres: number): number {
+  if (![start.x, start.z, end.x, end.z, lengthMetres].every(Number.isFinite) || lengthMetres <= MIN_WALL_LENGTH) {
+    throw new EditorCommandError('Укажите конечные координаты и положительную известную длину');
+  }
+  const pixels = Math.hypot(end.x - start.x, end.z - start.z);
+  const scale = lengthMetres / pixels;
+  if (!Number.isFinite(pixels) || pixels < 1 || !Number.isFinite(scale) || scale <= 0) {
+    throw new EditorCommandError('Отметьте два разных конца отрезка длиной хотя бы один пиксель');
+  }
+  return scale;
+}

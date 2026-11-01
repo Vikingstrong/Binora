@@ -351,7 +351,8 @@ function ProjectPage({ project }: { project: Project }) {
                 <Button
                   asChild
                   size="lg"
-                  className="w-full bg-whatsapp text-whatsapp-foreground hover:bg-whatsapp-hover active:bg-whatsapp-hover"
+                  variant="whatsapp"
+                  className="w-full"
                 >
                   <a
                     href={`https://wa.me/${project.developer.whatsapp.replace(/\D/g, "")}`}

@@ -113,6 +113,29 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
       ...(wall.thickness === undefined ? {} : { thickness: number(wall.thickness, `${path}.thickness`, true) }),
     };
   });
+  // Compare coordinates as well as IDs: a shorter segment may cover part of
+  // another wall, even when its endpoints use different point IDs.
+  const segments = walls.map((wall, index) => {
+    const a = pointMap.get(wall.startPointId)!;
+    const b = pointMap.get(wall.endPointId)!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    return { index, a, b, ux: (b.x-a.x)/length, uz: (b.z-a.z)/length, length,
+      minX: Math.min(a.x,b.x), maxX: Math.max(a.x,b.x),
+      minZ: Math.min(a.z,b.z), maxZ: Math.max(a.z,b.z) };
+  });
+  const tolerance = MIN_WALL_LENGTH;
+  for (let i=0; i<segments.length; i++) {
+    const a=segments[i]!;
+    for (let j=i+1; j<segments.length; j++) {
+      const b=segments[j]!;
+      if (a.maxX+tolerance<b.minX || b.maxX+tolerance<a.minX || a.maxZ+tolerance<b.minZ || b.maxZ+tolerance<a.minZ) continue;
+      const sx=b.a.x-a.a.x, sz=b.a.z-a.a.z, ex=b.b.x-a.a.x, ez=b.b.z-a.a.z;
+      if (Math.abs(sx*a.uz-sz*a.ux)>tolerance || Math.abs(ex*a.uz-ez*a.ux)>tolerance) continue;
+      const start=sx*a.ux+sz*a.uz, end=ex*a.ux+ez*a.uz;
+      const overlap=Math.min(a.length,Math.max(start,end))-Math.max(0,Math.min(start,end));
+      if (overlap>tolerance) fail(`$.walls[${b.index}]`, `стена накладывается на стену ${walls[a.index]!.id}; удалите повторяющийся участок`);
+    }
+  }
   return { version: 1, units: 'm', defaults: { height, thickness }, points, walls };
 }
 

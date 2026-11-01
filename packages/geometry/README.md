@@ -17,3 +17,7 @@ API принимает объект после JSON.parse и выбрасыва�
 Node 24: `node --test packages/geometry/test/*.test.mjs` из корня репозитория. С зависимостями: `pnpm --filter @binora/geometry test` и `pnpm --filter @binora/geometry typecheck`. Пакет использует исходный TypeScript; сборка в JavaScript для API будет определена при его подключении.
 
 Проверено: 35 тестов геометрии, проверка типов пакета; общие lint/typecheck и 47 модульных тестов проекта прошли. `pnpm check` остановился на web build: окружение не смогло загрузить существующий Onest из Google Fonts. HTTP API и БД в этом этапе не меняются.
+
+## Логика редактора
+
+Импорт из `@binora/geometry/editor`: `GeometryEditor`, `applyCommands`, `snapPosition`. Операции и ограничения — [wall-editor-core](../../docs/specs/wall-editor-core.md). UI и хранение на backend не входят в модуль.

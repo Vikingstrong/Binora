@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./examples/room.json": "./examples/room.json"
+    "./examples/room.json": "./examples/room.json",
+    "./editor": "./src/editor.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",

@@ -1,17 +1,22 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { generateWallBoxes, type FloorPlanGeometry } from "@binora/geometry";
 import { Button } from "@/components/ui/button";
 import { findWalkStart, moveAlongPlan } from "./movement";
+import { TouchJoystick } from "./touch-joystick";
+import { LookInput, type StickVector } from "./touch-input";
 type Action = "reset" | "top" | "left" | "right" | "in" | "out";
 type Direction = "forward" | "back" | "left" | "right";
 export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
   const host = useRef<HTMLDivElement>(null);
   const action = useRef<((value: Action) => void) | null>(null);
   const held = useRef(new Set<Direction>());
+  const stick = useRef<StickVector>({ x: 0, z: 0 });
+  const updateStick = useCallback((value: StickVector) => { stick.current = value; }, []);
+  const [joystickReset, setJoystickReset] = useState(0);
   const { resolvedTheme } = useTheme();
   const [walking, setWalking] = useState(false);
   const [error, setError] = useState("");
@@ -63,7 +68,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     const draw = () => renderer.render(scene, camera);
     const look = () => { camera.rotation.order = "YXZ"; camera.rotation.set(pitch, yaw, 0); };
     const reset = () => {
-      held.current.clear();
+      held.current.clear(); stick.current = { x: 0, z: 0 };
       if (walking) { const start = findWalkStart(boxes, center, Math.max(size.x, size.z, 2)); camera.position.set(start.x, 1.65, start.z); yaw = 0; pitch = 0; look(); }
       else { controls.target.copy(center); camera.position.copy(center).add(new THREE.Vector3(span, span, span)); controls.update(); }
       draw();
@@ -86,24 +91,33 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     controls.addEventListener("change", draw);
     const resize = () => { if (!container.clientWidth || !container.clientHeight) return; camera.aspect = container.clientWidth / container.clientHeight; camera.updateProjectionMatrix(); renderer.setSize(container.clientWidth, container.clientHeight); draw(); };
     const observer = new ResizeObserver(resize); observer.observe(container);
-    let pointer: { id: number; x: number; y: number } | null = null;
-    const down = (e: PointerEvent) => { canvas.focus({ preventScroll: true }); if (walking && e.isPrimary && e.button === 0) { pointer = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); } };
-    const move = (e: PointerEvent) => { if (!pointer || e.pointerId !== pointer.id) return; yaw -= (e.clientX-pointer.x)*0.005; pitch = THREE.MathUtils.clamp(pitch-(e.clientY-pointer.y)*0.005, -1.3, 1.3); pointer.x=e.clientX;pointer.y=e.clientY;look();draw(); };
-    const up = () => { pointer = null; };
+    const lookInput = new LookInput();
+    const down = (e: PointerEvent) => {
+      if (!walking) { canvas.focus({ preventScroll: true }); return; }
+      if (e.button !== 0) return;
+      // Do not use isPrimary: the looking finger may be the second contact.
+      if (e.pointerType === "touch" && e.clientX < canvas.getBoundingClientRect().left + canvas.clientWidth * 0.45) return;
+      if (lookInput.begin(e.pointerId, e.clientX, e.clientY)) {
+        if (e.pointerType !== "touch") canvas.focus({ preventScroll: true });
+        canvas.setPointerCapture(e.pointerId);
+      }
+    };
+    const move = (e: PointerEvent) => { const delta = lookInput.move(e.pointerId,e.clientX,e.clientY); if (!delta) return; yaw -= delta.dx*0.005; pitch=THREE.MathUtils.clamp(pitch-delta.dy*0.005,-1.3,1.3);look();draw(); };
+    const up = (e: PointerEvent) => { lookInput.end(e.pointerId); };
     const keyMap: Record<string, Direction> = { KeyW:"forward",ArrowUp:"forward",KeyS:"back",ArrowDown:"back",KeyA:"left",ArrowLeft:"left",KeyD:"right",ArrowRight:"right" };
     const keyDown = (e: KeyboardEvent) => { if (!walking || e.ctrlKey || e.metaKey || e.altKey) return; const direction=keyMap[e.code]; if(direction){e.preventDefault();held.current.add(direction);} };
     const keyUp = (e: KeyboardEvent) => { const direction=keyMap[e.code];if(direction)held.current.delete(direction); };
-    const clear = () => { held.current.clear();pointer=null; };
+    const clear = () => { held.current.clear();stick.current={x:0,z:0};lookInput.clear(); };
     const visibility = () => { if(document.visibilityState!=='visible')clear(); };
     const lost = (e: Event) => {e.preventDefault();clear();setError("Связь с 3D-сценой потеряна. Повторный запуск не списывает просмотр.");};
     canvas.addEventListener("pointerdown",down);canvas.addEventListener("pointermove",move);canvas.addEventListener("pointerup",up);canvas.addEventListener("pointercancel",up);canvas.addEventListener("lostpointercapture",up);
-    canvas.addEventListener("keydown",keyDown);window.addEventListener("keyup",keyUp);window.addEventListener("blur",clear);document.addEventListener("visibilitychange",visibility);canvas.addEventListener("webglcontextlost",lost);
+    canvas.addEventListener("keydown",keyDown);window.addEventListener("keyup",keyUp);window.addEventListener("blur",clear);window.addEventListener("pagehide",clear);window.addEventListener("resize",clear);document.addEventListener("visibilitychange",visibility);canvas.addEventListener("webglcontextlost",lost);
     let frame=0,last=0;
     const animate=(time:number)=>{const dt=Math.min((time-last)/1000,0.05);last=time;
-      const forward=Number(held.current.has('forward'))-Number(held.current.has('back'));
-      const right=Number(held.current.has('right'))-Number(held.current.has('left'));
+      const forward=Number(held.current.has('forward'))-Number(held.current.has('back'))-stick.current.z;
+      const right=Number(held.current.has('right'))-Number(held.current.has('left'))+stick.current.x;
       if((forward||right)&&document.visibilityState==='visible'){
-        const norm=Math.hypot(forward,right),speed=2*dt/norm;
+        const norm=Math.max(1,Math.hypot(forward,right)),speed=2*dt/norm;
         const delta={x:(-Math.sin(yaw)*forward+Math.cos(yaw)*right)*speed,z:(-Math.cos(yaw)*forward-Math.sin(yaw)*right)*speed};
         const next=moveAlongPlan(camera.position,delta,boxes);
         camera.position.x=THREE.MathUtils.clamp(next.x,bounds.min.x-3,bounds.max.x+3);camera.position.z=THREE.MathUtils.clamp(next.z,bounds.min.z-3,bounds.max.z+3);draw();
@@ -111,7 +125,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     };
     reset();resize();if(walking)frame=requestAnimationFrame(animate);
     return()=>{action.current=null;clear();cancelAnimationFrame(frame);observer.disconnect();controls.removeEventListener('change',draw);controls.dispose();
-      canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('lostpointercapture',up);canvas.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',visibility);canvas.removeEventListener('webglcontextlost',lost);
+      canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('lostpointercapture',up);canvas.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',clear);window.removeEventListener('pagehide',clear);window.removeEventListener('resize',clear);document.removeEventListener('visibilitychange',visibility);canvas.removeEventListener('webglcontextlost',lost);
       boxGeometry.dispose();material.dispose();mesh.dispose();grid.geometry.dispose();(Array.isArray(grid.material)?grid.material:[grid.material]).forEach(m=>m.dispose());renderer.dispose();canvas.remove();};
   },[geometry,resolvedTheme,walking,retry]);
   function retryScene(){setError("");setRetry(v=>v+1);}
@@ -119,11 +133,11 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     <div className="flex flex-wrap gap-2" role="group" aria-label="Режим и камера">
       <Button variant={walking?"outline":"default"} onClick={()=>{held.current.clear();setWalking(false);}}>Осмотр</Button>
       <Button variant={walking?"default":"outline"} onClick={()=>{held.current.clear();setWalking(true);}}>Прогулка</Button>
-      {([["reset","Начальный ракурс"],["top","Сверху"],["left","Повернуть влево"],["right","Повернуть вправо"],["in","Приблизить"],["out","Отдалить"]] as const).filter(([value])=>!walking||['reset','left','right'].includes(value)).map(([value,label])=><Button key={value} variant="outline" disabled={Boolean(error)} onClick={()=>action.current?.(value)}>{label}</Button>)}
+      {([["reset","Начальный ракурс"],["top","Сверху"],["left","Повернуть влево"],["right","Повернуть вправо"],["in","Приблизить"],["out","Отдалить"]] as const).filter(([value])=>!walking||['reset','left','right'].includes(value)).map(([value,label])=><Button key={value} variant="outline" disabled={Boolean(error)} onClick={()=>{if(value==="reset")setJoystickReset(v=>v+1);action.current?.(value);}}>{label}</Button>)}
     </div>
-    <div className="relative overflow-hidden rounded-xl border bg-card"><div ref={host} className="h-[60vh] min-h-80 max-h-[700px] w-full" />{error&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"><p>{error}</p><Button onClick={retryScene}>Повторить запуск сцены</Button></div>}</div>
-    {walking&&<div className="flex flex-wrap gap-2" role="group" aria-label="Движение в квартире">{([["forward","Вперёд"],["back","Назад"],["left","Шаг влево"],["right","Шаг вправо"]] as const).map(([direction,label])=><Button key={direction} variant="outline" disabled={Boolean(error)} onPointerDown={e=>{if(e.isPrimary&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);held.current.add(direction);}}} onPointerUp={()=>held.current.delete(direction)} onPointerCancel={()=>held.current.delete(direction)} onLostPointerCapture={()=>held.current.delete(direction)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();held.current.add(direction);}}} onKeyUp={()=>held.current.delete(direction)} onBlur={()=>held.current.delete(direction)}>{label}</Button>)}</div>}
-    <p className="text-sm text-muted-foreground">{walking?"Перетаскивайте сцену для поворота взгляда; WASD, стрелки или удержание кнопок — движение. Высота взгляда 1,65 м. Камера не проходит сквозь стены.":"Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Управление также доступно кнопками."}</p>
+    <div className="relative overflow-hidden rounded-xl border bg-card"><div ref={host} className="h-[60vh] min-h-80 max-h-[700px] w-full" />{walking&&!error&&<><TouchJoystick key={`${resolvedTheme}-${retry}-${joystickReset}`} onChange={updateStick} /><p aria-hidden="true" className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground">Правая часть — поворот взгляда</p></>}{error&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"><p>{error}</p><Button onClick={retryScene}>Повторить запуск сцены</Button></div>}</div>
+    {walking&&<details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">Кнопки движения — альтернатива джойстику</summary><div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Движение в квартире">{([["forward","Вперёд"],["back","Назад"],["left","Шаг влево"],["right","Шаг вправо"]] as const).map(([direction,label])=><Button key={direction} variant="outline" disabled={Boolean(error)} onPointerDown={e=>{if(e.isPrimary&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);held.current.add(direction);}}} onPointerUp={()=>held.current.delete(direction)} onPointerCancel={()=>held.current.delete(direction)} onLostPointerCapture={()=>held.current.delete(direction)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();held.current.add(direction);}}} onKeyUp={()=>held.current.delete(direction)} onBlur={()=>held.current.delete(direction)}>{label}</Button>)}</div></details>}
+    <p className="text-sm text-muted-foreground">{walking?"На телефоне: левый джойстик — движение, перетаскивание правой части — взгляд. Оба пальца работают одновременно. На ПК: WASD или стрелки и перетаскивание мышью. Высота взгляда 1,65 м. Камера не проходит сквозь стены.":"Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Управление также доступно кнопками."}</p>
     <p className="text-sm text-muted-foreground">Сейчас показаны сохранённые стены. Сетка — ориентир, а не план пола. Пол, потолок, двери и окна появятся после поддержки их геометрии.</p>
   </div>;
 }

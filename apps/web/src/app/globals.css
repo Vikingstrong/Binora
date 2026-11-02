@@ -318,3 +318,10 @@
 
 :root { --editor-selection: #0b7a6b; }
 .dark { --editor-selection: #4bc8b6; }
+
+:root { --editor-floor: #7351b5; }
+.dark { --editor-floor: #bc9bf1; }
+
+:root, .dark { --window-frame: #f0f3f5; --window-glass: #9bd1f1; }
+
+:root, .dark { --door-entrance: #514942; --door-interior: #e7dcca; --door-trim: #f0eeea; --door-metal: #929a9f; }

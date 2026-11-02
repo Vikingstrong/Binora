@@ -29,3 +29,8 @@ test('scales overridden and inherited wall thickness, retaining individual heigh
  const result=new GeometryEditor(original).execute(planScaleCommands(original,0.5,{x:0,z:0}));
  assert.equal(result.defaults.thickness,0.1);assert.equal(result.walls[0].thickness,0.2);assert.equal(result.walls[0].height,3);
 });
+test('scale correction transforms a manual floor contour about the image origin',()=>{
+ const original={...plan,floor:{outline:[{x:10,z:5},{x:50,z:5},{x:50,z:25},{x:10,z:25}]}};
+ const editor=new GeometryEditor(original);const next=editor.execute(planScaleCommands(original,0.1,{x:10,z:5}));
+ assert.deepEqual(next.floor.outline,[{x:10,z:5},{x:14,z:5},{x:14,z:7},{x:10,z:7}]);assert.deepEqual(editor.undo(),original);
+});

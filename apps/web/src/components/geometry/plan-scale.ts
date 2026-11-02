@@ -52,9 +52,20 @@ export function planScaleCommands(
           ...d,
           offset: d.offset * factor,
           width: d.width * factor,
+          ...(d.frameWidth === undefined
+            ? {}
+            : { frameWidth: d.frameWidth * factor }),
+          ...(d.frameDepth === undefined
+            ? {}
+            : { frameDepth: d.frameDepth * factor }),
         })),
       });
   }
+  if (plan.floor)
+    commands.push({
+      type: "setFloor",
+      floor: { outline: plan.floor.outline.map(position) },
+    });
   if (plan.viewer?.spawn)
     commands.push({
       type: "setViewer",

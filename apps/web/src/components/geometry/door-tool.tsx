@@ -7,9 +7,23 @@ import {
   type RefObject,
 } from "react";
 import { useLengthUnit } from "./length-unit";
-import type { DoorOpening, FloorPlanGeometry } from "@binora/geometry";
+import type {
+  DoorOpening,
+  OpeningDimensions,
+  WindowOpening,
+  FloorPlanGeometry,
+} from "@binora/geometry";
 import { applyCommands, type EditorCommand } from "@binora/geometry/editor";
-type Opening = DoorOpening & { sill?: number };
+type Opening = OpeningDimensions & {
+  type?: DoorOpening["type"] | WindowOpening["type"];
+  hinge?: DoorOpening["hinge"];
+  swing?: DoorOpening["swing"];
+} & Partial<
+    Pick<
+      WindowOpening,
+      "sill" | "frameWidth" | "frameDepth" | "framePosition" | "panels"
+    >
+  >;
 type Point = { x: number; z: number };
 type Candidate = {
   wallId: string;
@@ -164,6 +178,8 @@ export function useDoorTool(
   activate: () => void,
   select: (id: string) => void,
   kind: "door" | "window" = "door",
+  windowType: "standard" | "panoramic" = "standard",
+  doorType: "passage" | "interior" | "entrance" = "interior",
 ) {
   const [chosen, setChosen] = useState<Candidate | null>(null);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
@@ -220,10 +236,13 @@ export function useDoorTool(
           {
             type: "setWindows",
             id: c.wallId,
-            windows: updated.map((d) => ({ ...d, sill: d.sill ?? 0.9 })),
+            windows: updated.map((d) => ({
+              ...d,
+              sill: d.sill ?? 0.9,
+            })) as WindowOpening[],
           },
         ]
-      : [{ type: "setDoors", id: c.wallId, doors: updated }];
+      : [{ type: "setDoors", id: c.wallId, doors: updated as DoorOpening[] }];
   }
   function check(c: Omit<Candidate, "valid">): Candidate {
     try {
@@ -253,8 +272,30 @@ export function useDoorTool(
           length: q.length,
           door:
             kind === "window"
-              ? { offset: along - 0.75, width: 1.5, height: 1.4, sill: 0.9 }
-              : { offset: along - 0.45, width: 0.9, height: 2.1 },
+              ? (() => {
+                  const panoramic = windowType === "panoramic",
+                    height = w.height ?? plan.defaults.height,
+                    width = Math.min(q.length, panoramic ? 2.4 : 1.5),
+                    sill = panoramic ? 0 : Math.min(0.9, height / 3);
+                  return {
+                    type: windowType,
+                    offset: Math.max(
+                      0,
+                      Math.min(q.length - width, along - width / 2),
+                    ),
+                    width,
+                    height: panoramic ? height : Math.min(1.4, height - sill),
+                    sill,
+                  };
+                })()
+              : {
+                  type: doorType,
+                  offset: along - 0.45,
+                  width: 0.9,
+                  height: 2.1,
+                  hinge: "start",
+                  swing: "sideA",
+                },
         });
       }
     }

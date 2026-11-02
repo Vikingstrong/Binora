@@ -1,8 +1,11 @@
 import { parseGeometry, MIN_WALL_LENGTH } from './index.ts';
-import type { FloorPlanGeometry, PlanPoint, PlanWall } from './index.ts';
+import type { FloorPlanGeometry, PlanPoint, PlanWall, ViewerSettings, DoorOpening, WindowOpening } from './index.ts';
 
 type Position = Pick<PlanPoint, 'x' | 'z'>;
 export type EditorCommand =
+  | { type: 'setViewer'; viewer: ViewerSettings }
+  | { type: 'setWindows'; id: string; windows: readonly WindowOpening[] }
+  | { type: 'setDoors'; id: string; doors: readonly DoorOpening[] }
   | { type: 'addPoint'; point: PlanPoint }
   | { type: 'addWall'; wall: PlanWall }
   | { type: 'movePoint'; id: string; position: Position }
@@ -34,6 +37,17 @@ export function applyCommands(input: unknown, commands: readonly EditorCommand[]
   let plan = parseGeometry(input);
   for (const command of commands) {
     switch (command.type) {
+      case 'setViewer':
+        plan = { ...plan, viewer: command.viewer };
+        break;
+      case 'setWindows':
+        wallById(plan, command.id);
+        plan = { ...plan, walls: plan.walls.map(w => w.id === command.id ? { ...w, windows: command.windows } : w) };
+        break;
+      case 'setDoors':
+        wallById(plan, command.id);
+        plan = { ...plan, walls: plan.walls.map(w => w.id === command.id ? { ...w, doors: command.doors } : w) };
+        break;
       case 'addPoint':
         plan = { ...plan, points: [...plan.points, { ...command.point }] };
         break;

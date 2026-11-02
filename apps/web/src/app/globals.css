@@ -302,3 +302,16 @@
 [data-slot="button"][data-variant="whatsapp"]:active {
   background-color: var(--whatsapp-hover);
 }
+
+:root, .dark {
+  --viewer-day-background: #dbe8f2;
+  --viewer-night-background: #080c14;
+  --viewer-wall: #dedbd5;
+  --viewer-floor: #b9b5ad;
+}
+
+:root { --door-marker: #85451f; }
+.dark { --door-marker: #d99862; }
+
+:root { --window-marker: #2563eb; }
+.dark { --window-marker: #60a5fa; }

@@ -2,7 +2,7 @@ import type { WallBox } from '@binora/geometry';
 export type PlanPosition = { x: number; z: number };
 export function blocked(position: PlanPosition, walls: readonly WallBox[], radius = 0.18): boolean {
   return walls.some(wall => {
-    if (wall.position[1] + wall.size[1] / 2 <= 0.1) return false;
+    if (wall.position[1] + wall.size[1] / 2 <= 0 || wall.position[1] - wall.size[1] / 2 >= 1.8) return false;
     const dx = position.x - wall.position[0], dz = position.z - wall.position[2];
     const c = Math.cos(wall.rotationY), s = Math.sin(wall.rotationY);
     return Math.abs(dx * c - dz * s) < wall.size[0] / 2 + radius &&
@@ -26,9 +26,14 @@ export function moveAlongPlan(position: PlanPosition, delta: PlanPosition, walls
 }
 export function findWalkStart(walls: readonly WallBox[], center: PlanPosition, span: number): PlanPosition {
   if (!blocked(center, walls)) return { ...center };
-  for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) {
-    const point = { x: center.x + x * span / 8, z: center.z + z * span / 8 };
+  // Search nearby rings first rather than jumping straight to an outer corner.
+  for (let ring = 1; ring <= 16; ring++) for (let direction = 0; direction < 16; direction++) {
+    const angle = direction * Math.PI / 8, distance = ring * span / 32;
+    const point = { x: center.x + Math.cos(angle) * distance, z: center.z + Math.sin(angle) * distance };
     if (!blocked(point, walls)) return point;
   }
   return { x: center.x + span + 1, z: center.z + span + 1 };
 }
+
+/** Camera looks along local -Z; SVG uses Z as its downward screen axis. */
+export function viewForward(yaw: number): PlanPosition { return { x: -Math.sin(yaw), z: -Math.cos(yaw) }; }

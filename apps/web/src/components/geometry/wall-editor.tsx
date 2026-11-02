@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { parseGeometry, type FloorPlanGeometry } from "@binora/geometry";
+import { generateFloorRectangle, generateWallSegments, parseGeometry, type FloorPlanGeometry } from "@binora/geometry";
 import { GeometryEditor, applyCommands, snapPosition, imageMetresPerPixel, type EditorCommand } from "@binora/geometry/editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { blocked, findWalkStart, viewForward } from "@/components/viewer/movement";
+import { ApartmentScene } from "@/components/viewer/apartment-scene";
+import { usePlanNavigation } from "./use-plan-navigation";
+import { useDoorTool } from "./door-tool";
+import { WindowFields } from "./window-fields";
+import { DoorFields } from "./door-fields";
 import { WallPreview } from "./wall-preview";
 
 type XY = { x: number; z: number };
-type Tool = "draw" | "select" | "underlay" | "scale";
+type Tool = "draw" | "select" | "underlay" | "scale" | "spawn" | "door" | "window";
 type Underlay = { src: string; width: number; height: number; scale: number; x: number; z: number; calibrated: boolean };
 const empty: FloorPlanGeometry = { version: 1, units: "m", defaults: { height: 2.8, thickness: 0.2 }, points: [], walls: [] };
 const initialView = { x: -1, z: -1, width: 12, height: 10 };
@@ -39,11 +45,19 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
   const [view, setView] = useState(initialView);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'overview' | 'walk'>('overview');
+  const [layers, setLayers] = useState({ image: true, walls: true, doors: true, windows: true });
   const drag = useRef<{ id: string; pointer: number; position: XY; origin: XY; grab: XY; moved: boolean } | null>(null);
   const underlayDrag = useRef<{ pointer:number; kind:"move"|"resize"; point:XY; original:Underlay; view:typeof initialView; screen:XY } | null>(null);
   const imageRequest = useRef(0);
   const board = useRef<SVGSVGElement>(null);
+  const doorTool = useDoorTool(geometry, tool === "door", layers.doors, view.width, board, commit, () => { changeTool("door"); setLayers(old => ({...old, doors:true})); }, setSelected);
+  const windowTool = useDoorTool(geometry, tool === "window", layers.windows, view.width, board, commit, () => { changeTool("window"); setLayers(old=>({...old,windows:true})); }, setSelected, "window");
   const current = draft ?? geometry;
+  const floor = generateFloorRectangle(geometry);
+  const facing = viewForward(geometry.viewer?.spawn?.yaw ?? 0);
+  const spawn = floor ? findWalkStart(generateWallSegments(geometry), geometry.viewer?.spawn ?? { x: floor.position[0], z: floor.position[2] }, Math.max(...floor.size, 2)) : null;
+  const navigation = usePlanNavigation(board, view, setView, () => Boolean(drag.current || underlayDrag.current || doorTool.dragging() || windowTool.dragging()));
   const selectedWall = geometry.walls.find(wall => wall.id === selected);
   const canDraw = !underlay || underlay.calibrated;
   const currentCalibration = underlay?.calibrated ? { width: underlay.width, height: underlay.height, scale: underlay.scale, x: underlay.x, z: underlay.z } : underlay ? null : saved?.calibration ?? null;
@@ -88,7 +102,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     }
   }
   function commit(commands: EditorCommand[]) {
-    try { checkDisplayBounds(applyCommands(editor.geometry, commands)); setGeometry(editor.execute(commands)); imageRequest.current++; setStart(null); setDraft(null); setError(null); return true; }
+    try { checkDisplayBounds(applyCommands(editor.geometry, commands)); setGeometry(editor.execute(commands)); doorTool.cancel(); windowTool.cancel(); imageRequest.current++; setStart(null); setDraft(null); setError(null); return true; }
     catch (cause) { setDraft(null); setError(cause instanceof Error ? cause.message : "Не удалось изменить планировку"); return false; }
   }
   function fit(plan = geometry, image = underlay) {
@@ -109,7 +123,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     const m = board.current?.getScreenCTM();
     return m ? 12 / Math.hypot(m.a, m.b) : 0.1;
   }
-  function changeTool(next: Tool) { setTool(next); setStart(null); setDraft(null); setCalibration([]); }
+  function changeTool(next: Tool) { doorTool.cancel(); windowTool.cancel(); setTool(next); setStart(null); setDraft(null); setCalibration([]); }
   function zoom(factor: number) {
     setView(old => {
       const width = Math.max(0.5, Math.min(100000, old.width * factor));
@@ -118,6 +132,10 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     });
   }
   function clickPlan(point: XY) {
+    if (tool === "spawn") {
+      if (!floor || Math.abs(point.x - floor.position[0]) > floor.size[0] / 2 || Math.abs(point.z - floor.position[2]) > floor.size[1] / 2 || blocked(point, generateWallSegments(geometry))) { setError("Выберите свободное место внутри габаритов пола."); return; }
+      commit([{ type: "setViewer", viewer: { lighting: geometry.viewer?.lighting ?? "day", spawn: { ...point, yaw: geometry.viewer?.spawn?.yaw ?? 0 } } }]); return;
+    }
     if (tool === "scale") {
       if (!underlay || point.x < underlay.x || point.z < underlay.z || point.x > underlay.x + underlay.width * underlay.scale || point.z > underlay.z + underlay.height * underlay.scale) { setError("Отметьте отрезок внутри изображения"); return; }
       setCalibration(old => old.length >= 2 ? [point] : [...old, point]); return;
@@ -158,6 +176,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     setCalibration([]);setSavedMessage('');return true;
   }
   function move(event: PointerEvent<SVGSVGElement>) {
+    if (doorTool.move(event) || windowTool.move(event)) return;
     if(moveUnderlay(event))return;
     const active = drag.current;
     if (!active || active.pointer !== event.pointerId) return;
@@ -180,6 +199,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
   }
   function release(event: PointerEvent<SVGSVGElement>) {
     if (!event.isPrimary || event.button !== 0) return;
+    if (doorTool.release(event) || windowTool.release(event)) { if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId); return; }
     if (underlayDrag.current?.pointer===event.pointerId) { underlayDrag.current=null; if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId); return; }
     const active = drag.current;
     if (active) {
@@ -222,11 +242,17 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     const link = document.createElement("a"); link.href = url; link.download = "binora-floor-plan.json"; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function history(redo = false) { imageRequest.current++; setGeometry(redo ? editor.redo() : editor.undo()); setStart(null); setDraft(null); setSelected(null); setError(null); }
+  function history(redo = false) { doorTool.cancel(); windowTool.cancel(); imageRequest.current++; setGeometry(redo ? editor.redo() : editor.undo()); setStart(null); setDraft(null); setSelected(null); setError(null); }
 
   return <div className="space-y-5">
     <p className="rounded-lg border bg-muted p-4 text-sm">{endpoint ? "Проект связан с типовой планировкой. Сохраняйте изменения кнопкой «Сохранить на сервере». JSON остаётся отдельной резервной копией геометрии." : "Работа хранится только на этой странице. Перед закрытием скачайте JSON. Изображение и его масштаб в JSON не входят."} Для рисования по подложке сначала задайте масштаб.</p>
     {endpoint && <div className="flex flex-wrap items-center gap-3"><Button disabled={saving || !dirty || underlayLoading || Boolean(draft)} onClick={() => void saveProject()}>{saving ? "Сохраняем…" : "Сохранить на сервере"}</Button><p role="status" className="text-sm">{underlayLoading ? "Загрузка подложки…" : dirty ? "Есть несохранённые изменения." : savedMessage || "Нет несохранённых изменений."}</p></div>}
+    <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">Первый вход клиента в 3D</h2>
+      <label className="block text-sm">Освещение по умолчанию<select className="ml-3 h-11 rounded-lg border bg-field px-3 text-field-foreground" value={geometry.viewer?.lighting ?? 'day'} onChange={e => commit([{ type: 'setViewer', viewer: { ...geometry.viewer, lighting: e.target.value as 'day' | 'night' } }])}><option value="day">Дневное</option><option value="night">Ночное без дневного света</option></select></label>
+      <div className="flex flex-wrap gap-2"><Button aria-pressed={tool === 'spawn'} variant={tool === 'spawn' ? 'default' : 'outline'} disabled={!floor} onClick={() => changeTool('spawn')}>Указать точку появления на плане</Button><Button variant="outline" onClick={() => commit([{ type: 'setViewer', viewer: { lighting: geometry.viewer?.lighting ?? 'day' } }])}>Вернуть появление в центре</Button></div>
+      <p className="text-sm text-muted-foreground">{geometry.viewer?.spawn ? 'Точка появления задана администратором.' : 'По умолчанию — центр габаритов квартиры; если там стена, выбирается ближайшее свободное место.'} Маркер «Старт» показывает место входа. Высота глаз — 165 см.</p>
+      {geometry.viewer?.spawn && <form className="flex flex-wrap items-end gap-3" key={JSON.stringify(geometry.viewer.spawn)} onSubmit={e => { e.preventDefault(); const angle = Number(new FormData(e.currentTarget).get('yaw')) * Math.PI / 180; commit([{ type: 'setViewer', viewer: { lighting: geometry.viewer?.lighting ?? 'day', spawn: { ...geometry.viewer!.spawn!, yaw: angle } } }]); }}><label className="text-sm">Направление взгляда, градусы<Input name="yaw" type="number" min="-360" max="360" step="any" defaultValue={geometry.viewer.spawn.yaw * 180 / Math.PI} required /></label><Button type="submit" variant="outline">Применить направление</Button></form>}
+    </section>
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="space-y-2 text-sm">Подложка PNG / JPEG / WebP, до 8 МиБ<Input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(endpoint) || geometry.points.length > 0} onChange={e => { const file = e.target.files?.[0]; if (file) void loadImage(file); e.target.value = ""; }} /></label>
       <label className="space-y-2 text-sm">Импорт планировки JSON<Input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; if (file) void importJSON(file); e.target.value = ""; }} /></label>
@@ -234,6 +260,8 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
     <div className="flex flex-wrap gap-2" role="group" aria-label="Инструменты редактора">
       <Button variant={tool === "draw" ? "default" : "outline"} disabled={!canDraw} onClick={() => changeTool("draw")}>Рисовать стены</Button>
       <Button variant={tool === "select" ? "default" : "outline"} onClick={() => changeTool("select")}>Выбирать и двигать</Button>
+      <Button aria-pressed={tool === "door"} variant={tool === "door" ? "default" : "outline"} onClick={() => { changeTool("door"); setLayers(old=>({...old,walls:true,doors:true})); }}>Дверной проём</Button>
+      <Button aria-pressed={tool === "window"} variant={tool === "window" ? "default" : "outline"} onClick={()=>{changeTool("window");setLayers(old=>({...old,walls:true,windows:true}));}}>Оконный проём</Button>
       <Button aria-pressed={tool === "underlay"} variant={tool === "underlay" ? "default" : "outline"} disabled={!underlay} onClick={() => changeTool("underlay")}>Двигать план и подложку</Button>
       <Button variant={tool === "scale" ? "default" : "outline"} disabled={!underlay || geometry.points.length > 0} onClick={() => changeTool("scale")}>Масштаб подложки</Button>
       <Button variant="outline" disabled={!editor.canUndo} onClick={() => history()}>Отменить</Button>
@@ -266,31 +294,39 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
       <Button variant="outline" onClick={() => zoom(0.75)}>Увеличить план</Button><Button variant="outline" onClick={() => zoom(1.333)}>Уменьшить план</Button><Button variant="outline" onClick={() => fit()}>Показать целиком</Button>
       {([[-0.25, 0, "Левее"], [0.25, 0, "Правее"], [0, -0.25, "Выше"], [0, 0.25, "Ниже"]] as const).map(([x, z, label]) => <Button variant="outline" key={label} onClick={() => setView(v => ({ ...v, x: v.x + v.width * x, z: v.z + v.height * z }))}>{label}</Button>)}
     </div>
-    <svg ref={board} viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`} className={`h-[55vh] min-h-80 w-full touch-none rounded-xl border bg-card ${tool === "underlay" ? "cursor-move" : ""}`} aria-label="План: выберите инструмент и отметьте точки. Размеры доступны также в формах ниже." role="application" tabIndex={0}
-      onKeyDown={e => { if (e.key === "Escape") { cancelUnderlay(); drag.current = null; setDraft(null); setError(null); setStart(null); setCalibration([]); } }}
+    {tool === 'window' && <div className="space-y-2 rounded-lg border border-primary bg-card p-3"><p className="text-sm">Наведите на стену и нажмите: окно 150 × 140 см, подоконник 90 см. Середина перемещает окно, края меняют ширину. Размеры и подоконник — в панели выбранной стены. Красный проём недопустим. На телефоне подтвердите размещение кнопкой.</p>{windowTool.pending&&<Button disabled={!windowTool.candidate?.valid} onClick={windowTool.confirm}>Добавить окно здесь</Button>}</div>}
+    {tool === 'door' && <div className="space-y-2 rounded-lg border border-primary bg-card p-3"><p className="text-sm">Наведите на любое место стены и нажмите — появится проём 90 × 210 см. Тяните за середину для переноса, за точки — для изменения ширины. Красный проём добавить нельзя. На телефоне выберите место и подтвердите кнопкой. Esc отменяет перенос.</p>{doorTool.pending && <Button disabled={!doorTool.candidate?.valid} onClick={doorTool.confirm}>Добавить проём здесь</Button>}</div>}
+    <div className="flex flex-wrap items-center gap-3 text-sm"><label>Устройство управления<select aria-label="Устройство управления планом" className="ml-2 h-10 rounded-lg border bg-field px-3 text-field-foreground" value={navigation.device} onChange={e=>navigation.setDevice(e.target.value as 'auto'|'mouse'|'trackpad')}><option value="auto">Авто</option><option value="mouse">Мышь</option><option value="trackpad">Тачпад</option></select></label><p className="text-muted-foreground">Мышь: колесо — масштаб, средняя кнопка или Пробел + перетаскивание — перенос. Тачпад: два пальца — перенос, щипок — масштаб.</p></div>
+    <fieldset className="flex flex-wrap items-center gap-4 rounded-lg border p-3"><legend className="px-1 text-sm font-semibold">Слои плана</legend>{([['image', 'Подложка'], ['walls', 'Стены'], ['doors', 'Дверные проёмы'], ['windows', 'Оконные проёмы']] as const).map(([key, label]) => <label key={key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={layers[key]} onChange={e => setLayers(old => ({ ...old, [key]: e.target.checked }))}/>{label}</label>)}</fieldset>
+    <p className="text-sm text-muted-foreground">Окна — синие линии и точки; инструмент «Оконный проём» добавляет их на стену. Дверные проёмы обозначены коричневой линией с точками по краям. Нажмите проём для его параметров. Для добавления включите инструмент «Дверной проём» и нажмите на стену.</p>
+    <svg ref={board} viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`} onPointerDownCapture={navigation.down} onPointerMoveCapture={navigation.move} onPointerUpCapture={navigation.up} onAuxClick={e=>{if(e.button===1)e.preventDefault();}} className={`h-[55vh] min-h-80 w-full touch-none rounded-xl border bg-card ${navigation.panning ? "cursor-grabbing" : tool === "underlay" ? "cursor-move" : ""}`} aria-label="План: выберите инструмент и отметьте точки. Размеры доступны также в формах ниже." role="application" tabIndex={0}
+      onKeyDown={e => { navigation.key(e); if (e.key === "Escape") { doorTool.cancel(); windowTool.cancel(); cancelUnderlay(); drag.current = null; setDraft(null); setError(null); setStart(null); setCalibration([]); } }}
       onPointerDown={e => { if (!e.isPrimary || e.button !== 0)return; e.currentTarget.focus({preventScroll:true}); e.currentTarget.setPointerCapture(e.pointerId);
         if(tool==='underlay'&&underlay){const point=position(e);if(!point)return;const resize=(e.target as Element).hasAttribute('data-underlay-resize');underlayDrag.current={pointer:e.pointerId,kind:resize?'resize':'move',point,original:underlay,view,screen:{x:e.clientX,z:e.clientY}};}
-      }} onPointerMove={move} onPointerUp={release}
-      onPointerCancel={() => { cancelUnderlay(); drag.current = null; setDraft(null); }} onLostPointerCapture={() => { cancelUnderlay(); drag.current = null; setDraft(null); }}>
-      {underlay && <image href={underlay.src} x={underlay.x} y={underlay.z} width={underlay.width * underlay.scale} height={underlay.height * underlay.scale} opacity="0.55" pointerEvents="none" />}
-      {current.walls.map(wall => {
+      }} onPointerMove={move} onPointerLeave={() => {doorTool.leave();windowTool.leave();}} onPointerUp={release}
+      onPointerCancel={() => { navigation.cancel(); doorTool.cancel(); windowTool.cancel(); cancelUnderlay(); drag.current = null; setDraft(null); }} onLostPointerCapture={() => { navigation.cancel(); if (doorTool.dragging()) doorTool.cancel(); if(windowTool.dragging())windowTool.cancel(); cancelUnderlay(); drag.current = null; setDraft(null); }}>
+      {layers.image && underlay && <image href={underlay.src} x={underlay.x} y={underlay.z} width={underlay.width * underlay.scale} height={underlay.height * underlay.scale} opacity="0.55" pointerEvents="none" />}
+      {layers.walls && current.walls.map(wall => {
         const a = current.points.find(p => p.id === wall.startPointId)!, b = current.points.find(p => p.id === wall.endPointId)!;
-        return <g key={wall.id}><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={selected === wall.id ? "var(--primary)" : "var(--foreground)"} strokeWidth={wall.thickness ?? current.defaults.thickness} pointerEvents="none" /><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke="transparent" strokeWidth="24" vectorEffect="non-scaling-stroke" onPointerDown={e => { if (tool === "select") { e.stopPropagation(); setSelected(wall.id); } }} onPointerUp={e => { if (tool === "select") e.stopPropagation(); }} /><text x={(a.x + b.x) / 2} y={(a.z + b.z) / 2 - 0.1} fontSize={view.width / 70} fill="var(--foreground)" pointerEvents="none">{(Math.hypot(b.x - a.x, b.z - a.z) * 100).toFixed(0)} см</text></g>;
+        return <g key={wall.id}><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={selected === wall.id || ((tool === "door" && doorTool.candidate?.wallId === wall.id) || (tool === "window" && windowTool.candidate?.wallId === wall.id)) ? "var(--primary)" : "var(--foreground)"} strokeWidth={wall.thickness ?? current.defaults.thickness} strokeDasharray={(wall.doors?.length || wall.windows?.length) ? (() => { let cursor = 0; const parts: number[] = []; for (const d of [...(wall.doors??[]),...(wall.windows??[])].sort((a,b)=>a.offset-b.offset)) { parts.push(d.offset - cursor, d.width); cursor = d.offset + d.width; } parts.push(Math.hypot(b.x-a.x,b.z-a.z)-cursor); return parts.join(" "); })() : undefined} pointerEvents="none" /><line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke="transparent" strokeWidth="24" vectorEffect="non-scaling-stroke" onPointerDown={e => { if (tool === "select") { e.stopPropagation(); setSelected(wall.id); } }} onPointerUp={e => { if (tool === "select") e.stopPropagation(); }} /><text x={(a.x + b.x) / 2} y={(a.z + b.z) / 2 - 0.1} fontSize={view.width / 70} fill="var(--foreground)" pointerEvents="none">{(Math.hypot(b.x - a.x, b.z - a.z) * 100).toFixed(0)} см</text></g>;
       })}
-      {current.points.map(point => <circle key={point.id} cx={point.x} cy={point.z} r={view.width / 90} fill="var(--primary)" stroke="var(--card)" strokeWidth={view.width / 450} onPointerDown={e => {
+      {layers.walls && current.points.map(point => <circle key={point.id} cx={point.x} cy={point.z} r={view.width / 90} fill="var(--primary)" stroke="var(--card)" strokeWidth={view.width / 450} onPointerDown={e => {
         if (tool !== "select" || !e.isPrimary || e.button !== 0) return;
         const grab = board.current && position(e);
         if (!grab) return;
         e.stopPropagation(); e.preventDefault(); board.current?.focus({ preventScroll: true }); board.current?.setPointerCapture(e.pointerId);
         drag.current = { id: point.id, pointer: e.pointerId, position: point, origin: point, grab, moved: false };
       }} />)}
+      {doorTool.overlay}
+      {windowTool.overlay}
+      {spawn && <g pointerEvents="none"><circle cx={spawn.x} cy={spawn.z} r={view.width / 100} fill="var(--primary)" stroke="var(--card)" strokeWidth={view.width / 400}/><line x1={spawn.x} y1={spawn.z} x2={spawn.x + facing.x*view.width/28} y2={spawn.z + facing.z*view.width/28} stroke="var(--primary)" strokeWidth={view.width / 300}/><polygon fill="var(--primary)" points={`${spawn.x+facing.x*view.width/28},${spawn.z+facing.z*view.width/28} ${spawn.x+facing.x*view.width/48-facing.z*view.width/110},${spawn.z+facing.z*view.width/48+facing.x*view.width/110} ${spawn.x+facing.x*view.width/48+facing.z*view.width/110},${spawn.z+facing.z*view.width/48-facing.x*view.width/110}`}/><text x={spawn.x + view.width / 65} y={spawn.z} fill="var(--primary)" fontSize={view.width / 65}>Старт</text></g>}
       {tool === 'underlay' && underlay && <g><rect x={underlay.x} y={underlay.z} width={underlay.width*underlay.scale} height={underlay.height*underlay.scale} fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/><rect data-underlay-resize="true" x={underlay.x+underlay.width*underlay.scale-view.width/65} y={underlay.z+underlay.height*underlay.scale-view.width/65} width={view.width/32.5} height={view.width/32.5} fill="var(--primary)" stroke="var(--card)" strokeWidth="2" vectorEffect="non-scaling-stroke" className="cursor-nwse-resize" aria-label="Изменить размер подложки"/></g>}
       {start && <circle cx={start.x} cy={start.z} r={view.width / 70} fill="none" stroke="var(--primary)" strokeWidth={view.width / 300} pointerEvents="none" />}
       {calibration.map((point, index) => <circle key={index} cx={point.x} cy={point.z} r={view.width / 70} fill="var(--primary)" pointerEvents="none" />)}
       {calibration.length === 2 && <line x1={calibration[0].x} y1={calibration[0].z} x2={calibration[1].x} y2={calibration[1].z} stroke="var(--primary)" strokeWidth={view.width / 250} pointerEvents="none" />}
     </svg>
     {error && <p role="alert" className="rounded-lg border border-destructive p-3 text-sm text-destructive">{error}</p>}
-    <p className="text-sm text-muted-foreground">{tool === "draw" ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку." : tool === "select" ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены." : tool === "underlay" ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения." : "Отметьте два конца известного отрезка."} Все подписи длин — по средней линии.</p>
+    <p className="text-sm text-muted-foreground">{tool === "draw" ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку." : tool === "select" ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены." : tool === "underlay" ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения." : tool === "spawn" ? "Нажмите свободное место внутри квартиры, чтобы задать вход клиента." : tool === "window" ? "Нажмите на стену для добавления окна; тяните середину или края, подоконник задаётся в панели." : tool === "door" ? "Нажмите на линию стены для добавления двери. Тяните проём за середину, ширину — за края. A и Б — концы стены." : "Отметьте два конца известного отрезка."} Все подписи длин — по средней линии.</p>
     <div className="grid gap-4 lg:grid-cols-2">
       <form className="space-y-3 rounded-lg border p-4" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); commit([{ type: "setDefaults", height: Number(data.get("height")) / 100, thickness: Number(data.get("thickness")) / 100 }]); }} key={`${geometry.defaults.height}-${geometry.defaults.thickness}`}>
         <h2 className="font-semibold">Общие параметры</h2><label className="block text-sm">Высота стен, см<Input type="number" name="height" step="any" min="0.01" defaultValue={geometry.defaults.height * 100} required /></label><label className="block text-sm">Толщина стен, см<Input type="number" name="thickness" step="any" min="0.01" defaultValue={geometry.defaults.thickness * 100} required /></label><Button type="submit">Применить параметры</Button>
@@ -298,6 +334,8 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
       <div className="space-y-3 rounded-lg border p-4">
         <h2 className="font-semibold">Выбранная стена</h2>
         <select className="h-11 w-full rounded-lg border bg-field px-3 text-field-foreground" aria-label="Выбрать стену" value={selectedWall?.id ?? ""} onChange={e => { setSelected(e.target.value || null); setStart(null); }}><option value="">Выберите стену</option>{geometry.walls.map((wall, index) => <option key={wall.id} value={wall.id}>Стена {index + 1}</option>)}</select>
+        {selectedWall && <WindowFields wall={selectedWall} commit={commit} />}
+        {selectedWall && <DoorFields wall={selectedWall} commit={commit} />}
         {selectedWall && <WallFields key={`${selectedWall.id}-${JSON.stringify(geometry)}`} geometry={geometry} wallId={selectedWall.id} commit={commit} />}
       </div>
     </div>
@@ -309,7 +347,7 @@ export function WallEditor({ saved, endpoint }: { saved?: SavedEditorProject; en
       <div className="mt-3 space-y-2">{geometry.points.map((point, index) => <form key={`${point.id}-${point.x}-${point.z}`} className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); commit([{ type: "movePoint", id: point.id, position: { x: Number(data.get("x")) / 100, z: Number(data.get("z")) / 100 } }]); }}><span className="text-sm">Точка {index + 1}</span><label className="text-sm">X, см<Input name="x" className="w-32" type="number" step="any" defaultValue={point.x * 100} required /></label><label className="text-sm">Z, см<Input name="z" className="w-32" type="number" step="any" defaultValue={point.z * 100} required /></label><Button type="submit" variant="outline">Переместить</Button><Button type="button" variant="outline" onClick={() => commit([{ type: "removePoint", id: point.id }])}>Удалить точку {index + 1}</Button></form>)}</div>
     </details>
     <Button variant="outline" onClick={() => setPreview(value => !value)}>{preview ? "Скрыть 3D" : "Показать 3D"}</Button>
-    {preview && <WallPreview geometry={geometry} />}
+    {preview && <section className="space-y-3"><div role="group" aria-label="Режим предпросмотра администратора" className="flex flex-wrap gap-2"><Button aria-pressed={previewMode==='overview'} variant={previewMode==='overview'?'default':'outline'} onClick={()=>setPreviewMode('overview')}>Общий вид</Button><Button aria-pressed={previewMode==='walk'} variant={previewMode==='walk'?'default':'outline'} onClick={()=>setPreviewMode('walk')}>От первого лица</Button></div>{previewMode==='overview'?<WallPreview geometry={geometry}/>:<ApartmentScene geometry={geometry}/>}</section>}
   </div>;
 }
 

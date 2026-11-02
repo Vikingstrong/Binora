@@ -13,7 +13,7 @@ const ownerAllowed: Record<string, RegExp> = {
   PUT: new RegExp(`^(homepage|developers/${uuid}(/projects/${uuid})?)$`),
 };
 const adminAllowed: Record<string, RegExp> = {
-  DELETE: new RegExp(`^buildings/${uuid}/photos/${uuid}$`),
+  DELETE: new RegExp(`^buildings/${uuid}/(photos|plans)/${uuid}$`),
   GET: new RegExp(
     `^(buildings/${uuid}/(floors|plans|plans/${uuid}/(editor|drawing)|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
   ),
@@ -21,7 +21,7 @@ const adminAllowed: Record<string, RegExp> = {
     `^(projects/${uuid}/buildings|buildings/${uuid}/(preview|generate|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,
   ),
   PUT: new RegExp(
-    `^(buildings/${uuid}/plans/${uuid}/editor|buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
+    `^(buildings/${uuid}/plans/${uuid}(/editor)?|buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
   ),
 };
 const mediaAllowed: Record<string, RegExp> = {
@@ -81,7 +81,13 @@ export async function proxy(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
   namespace:
-    "auth" | "owner" | "admin" | "media" | "publications" | "messages" | "viewer" = "auth",
+    | "auth"
+    | "owner"
+    | "admin"
+    | "media"
+    | "publications"
+    | "messages"
+    | "viewer" = "auth",
 ) {
   const path = (await context.params).path.join("/");
   if (
@@ -89,16 +95,16 @@ export async function proxy(
       namespace === "viewer"
         ? viewerAllowed
         : namespace === "messages"
-        ? messagesAllowed
-        : namespace === "owner"
-          ? ownerAllowed
-          : namespace === "admin"
-            ? adminAllowed
-            : namespace === "media"
-              ? mediaAllowed
-              : namespace === "publications"
-                ? publicationsAllowed
-                : allowed
+          ? messagesAllowed
+          : namespace === "owner"
+            ? ownerAllowed
+            : namespace === "admin"
+              ? adminAllowed
+              : namespace === "media"
+                ? mediaAllowed
+                : namespace === "publications"
+                  ? publicationsAllowed
+                  : allowed
     )[request.method]?.test(path)
   )
     return fail(404, "NOT_FOUND", "Объект не найден");
@@ -116,6 +122,9 @@ export async function proxy(
       return fail(503, "UNAVAILABLE", "Сервис временно недоступен");
     const mutating = request.method !== "GET";
     const multipart =
+      (namespace === "admin" &&
+        request.method === "PUT" &&
+        new RegExp(`^buildings/${uuid}/plans/${uuid}$`).test(path)) ||
       (namespace === "admin" &&
         request.method === "POST" &&
         /\/(plans|photos)$/.test(path)) ||
@@ -165,7 +174,12 @@ export async function proxy(
         body = await readBody(
           request,
           multipart,
-          namespace === "admin" && /^buildings\/[^/]+\/plans\/[^/]+\/editor$/.test(path) ? 2 * 1024 * 1024 : namespace === "admin" && path.startsWith("buildings/") ? 65536 : 8192,
+          namespace === "admin" &&
+            /^buildings\/[^/]+\/plans\/[^/]+\/editor$/.test(path)
+            ? 2 * 1024 * 1024
+            : namespace === "admin" && path.startsWith("buildings/")
+              ? 65536
+              : 8192,
         );
         if (!multipart) JSON.parse(body as string);
       } catch {
@@ -217,4 +231,3 @@ export async function proxy(
     return fail(503, "UNAVAILABLE", "Сервис временно недоступен");
   }
 }
-

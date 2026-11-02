@@ -38,10 +38,14 @@ export class AuthMutationGuard implements CanActivate {
       request.headers.origin !== this.settings.origin ||
       request.headers['x-binora-request'] !== '1' ||
       !request.is(
-        request.method === 'POST' &&
-          /^\/admin\/buildings\/[0-9a-f-]{36}\/(plans|apartments\/[0-9a-f-]{36}\/photos)$/.test(
+        (request.method === 'PUT' &&
+          /^\/admin\/buildings\/[0-9a-f-]{36}\/plans\/[0-9a-f-]{36}$/.test(
             request.path,
-          )
+          )) ||
+          (request.method === 'POST' &&
+            /^\/admin\/buildings\/[0-9a-f-]{36}\/(plans|apartments\/[0-9a-f-]{36}\/photos)$/.test(
+              request.path,
+            ))
           ? 'multipart/form-data'
           : 'application/json',
       )

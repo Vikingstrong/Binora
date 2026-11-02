@@ -66,7 +66,13 @@ export class InventoryService {
     return this.run(actor, b, (tx, building) =>
       tx.floorPlan.findMany({
         where: { developerId: building.developerId },
-        select: { id: true, name: true, drawingUrl: true },
+        select: {
+          id: true,
+          name: true,
+          drawingUrl: true,
+          editorRevision: true,
+          _count: { select: { apartments: true } },
+        },
         orderBy: { name: 'asc' },
       }),
     );
@@ -77,35 +83,59 @@ export class InventoryService {
       const where = { id: planId, developerId: building.developerId };
       const plan = await tx.floorPlan.findFirst({ where });
       if (!plan) throw new NotFoundException();
-      const view = (result: typeof plan) => ({ id: result.id, name: result.name,
-        drawingUrl: result.drawingUrl ? `/api/admin/buildings/${b}/plans/${planId}/drawing` : null,
-        revision: result.editorRevision, geometry: result.geometry, calibration: result.editorCalibration });
+      const view = (result: typeof plan) => ({
+        id: result.id,
+        name: result.name,
+        drawingUrl: result.drawingUrl
+          ? `/api/admin/buildings/${b}/plans/${planId}/drawing`
+          : null,
+        revision: result.editorRevision,
+        geometry: result.geometry,
+        calibration: result.editorCalibration,
+      });
       if (data) {
-        if (data.calibration && !plan.drawingUrl) throw new BadRequestException();
+        if (data.calibration && !plan.drawingUrl)
+          throw new BadRequestException();
         // Check revision even for an identical payload: a stale tab must reload.
         if (plan.editorRevision !== data.revision)
           throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
         // JSONB object key order is irrelevant. Repeated saves must not rewrite
         // the same snapshot or advance its optimistic concurrency token.
-        if (isDeepStrictEqual(plan.geometry, data.geometry) &&
-            isDeepStrictEqual(plan.editorCalibration, data.calibration) && plan.geometryVersion === 1)
+        if (
+          isDeepStrictEqual(plan.geometry, data.geometry) &&
+          isDeepStrictEqual(plan.editorCalibration, data.calibration) &&
+          plan.geometryVersion === 1
+        )
           return view(plan);
         const changed = await tx.floorPlan.updateMany({
           where: { ...where, editorRevision: data.revision },
-          data: { geometry: JSON.parse(JSON.stringify(data.geometry)) as Prisma.InputJsonValue,
-            geometryVersion: 1, editorRevision: { increment: 1 },
-            editorCalibration: data.calibration ?? PrismaValues.DbNull },
+          data: {
+            geometry: JSON.parse(
+              JSON.stringify(data.geometry),
+            ) as Prisma.InputJsonValue,
+            geometryVersion: 1,
+            editorRevision: { increment: 1 },
+            editorCalibration: data.calibration ?? PrismaValues.DbNull,
+          },
         });
-        if (changed.count !== 1) throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
+        if (changed.count !== 1)
+          throw new ConflictException({ code: 'EDITOR_REVISION_CONFLICT' });
       }
-      const result = data ? await tx.floorPlan.findFirstOrThrow({ where }) : plan;
+      const result = data
+        ? await tx.floorPlan.findFirstOrThrow({ where })
+        : plan;
       return view(result);
     });
   }
   drawing(actor: string, b: string, planId: string) {
     return this.run(actor, b, async (tx, building) => {
-      const plan = await tx.floorPlan.findFirst({ where: { id: planId, developerId: building.developerId }, select: { drawingUrl: true } });
-      const key = plan?.drawingUrl?.match(/^\/api\/media\/drawings\/([0-9a-f-]{36}\.webp)$/)?.[1];
+      const plan = await tx.floorPlan.findFirst({
+        where: { id: planId, developerId: building.developerId },
+        select: { drawingUrl: true },
+      });
+      const key = plan?.drawingUrl?.match(
+        /^\/api\/media\/drawings\/([0-9a-f-]{36}\.webp)$/,
+      )?.[1];
       if (!key) throw new NotFoundException();
       return key;
     });
@@ -119,9 +149,92 @@ export class InventoryService {
           name: name.trim(),
           drawingUrl: url,
         },
-        select: { id: true, name: true, drawingUrl: true },
+        select: {
+          id: true,
+          name: true,
+          drawingUrl: true,
+          editorRevision: true,
+          _count: { select: { apartments: true } },
+        },
       }),
     );
+  }
+  managePlan(
+    actor: string,
+    b: string,
+    id: string,
+    input: {
+      name?: unknown;
+      revision?: unknown;
+      mode?: unknown;
+      geometryAction?: unknown;
+    },
+    url?: string,
+  ) {
+    const revision = Number(input.revision);
+    if (
+      !Number.isInteger(revision) ||
+      revision < 0 ||
+      revision >= 2147483647 ||
+      input.revision === undefined ||
+      !['update', 'copy', 'delete'].includes(String(input.mode))
+    )
+      throw new BadRequestException();
+    if (
+      input.mode !== 'delete' &&
+      (typeof input.name !== 'string' ||
+        !input.name.trim() ||
+        input.name.length > 160 ||
+        !['keep', 'reset'].includes(String(input.geometryAction)))
+    )
+      throw new BadRequestException();
+    return this.run(actor, b, async (tx, building) => {
+      const plan = await tx.floorPlan.findFirst({
+        where: { id, developerId: building.developerId },
+      });
+      if (!plan) throw new NotFoundException();
+      if (plan.editorRevision !== revision)
+        throw new ConflictException(
+          'Планировка изменилась. Обновите список и повторите.',
+        );
+      if (input.mode === 'delete') {
+        if (await tx.apartment.count({ where: { floorPlanId: id } }))
+          throw new ConflictException(
+            'Планировка используется квартирами. Сначала выберите для них другую планировку.',
+          );
+        await tx.floorPlan.delete({ where: { id } });
+        return { id };
+      }
+      const data = {
+        name: (input.name as string).trim(),
+        drawingUrl: url ?? plan.drawingUrl,
+        geometry:
+          input.geometryAction === 'reset'
+            ? PrismaValues.DbNull
+            : ((plan.geometry ?? PrismaValues.DbNull) as
+                Prisma.InputJsonValue | typeof PrismaValues.DbNull),
+        geometryVersion:
+          input.geometryAction === 'reset' ? null : plan.geometryVersion,
+        // A new image must be calibrated again, even when walls are retained.
+        editorCalibration:
+          url || input.geometryAction === 'reset'
+            ? PrismaValues.DbNull
+            : ((plan.editorCalibration ?? PrismaValues.DbNull) as
+                Prisma.InputJsonValue | typeof PrismaValues.DbNull),
+      };
+      if (input.mode === 'copy')
+        return tx.floorPlan.create({
+          data: { ...data, developerId: building.developerId },
+          select: { id: true },
+        });
+      const result = await tx.floorPlan.updateMany({
+        where: { id, editorRevision: revision },
+        data: { ...data, editorRevision: { increment: 1 } },
+      });
+      if (result.count !== 1)
+        throw new ConflictException('Планировка изменилась. Обновите список.');
+      return { id };
+    });
   }
   image(actor: string, b: string, id: string, remove = false) {
     return this.run(actor, b, async (tx) => {
@@ -277,4 +390,3 @@ export class InventoryService {
     });
   }
 }
-

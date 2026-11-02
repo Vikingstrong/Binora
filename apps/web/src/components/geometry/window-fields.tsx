@@ -1,4 +1,5 @@
 "use client";
+import { useLengthUnit } from "./length-unit";
 import type { PlanWall } from "@binora/geometry";
 import type { EditorCommand } from "@binora/geometry/editor";
 import { Button } from "@/components/ui/button";
@@ -10,13 +11,14 @@ export function WindowFields({
   wall: PlanWall;
   commit: (commands: EditorCommand[]) => boolean;
 }) {
+  const { unit, factor } = useLengthUnit();
   const windows = wall.windows ?? [];
   return (
     <section className="space-y-3 border-t pt-4">
       <h3 className="font-semibold">Оконные проёмы</h3>
       <p className="text-sm text-muted-foreground">
-        Отступ отсчитывается от начала выбранной стены. Размеры в сантиметрах;
-        высота подоконника отсчитывается от пола.
+        Отступ отсчитывается от начала выбранной стены. Размеры в выбранных
+        единицах; высота подоконника отсчитывается от пола.
       </p>
       {windows.map((door, i) => (
         <form
@@ -32,10 +34,10 @@ export function WindowFields({
                 windows: windows.map((d, j) =>
                   j === i
                     ? {
-                        offset: Number(f.get("offset")) / 100,
-                        width: Number(f.get("width")) / 100,
-                        height: Number(f.get("height")) / 100,
-                        sill: Number(f.get("sill")) / 100,
+                        offset: Number(f.get("offset")) / factor,
+                        width: Number(f.get("width")) / factor,
+                        height: Number(f.get("height")) / factor,
+                        sill: Number(f.get("sill")) / factor,
                       }
                     : d,
                 ),
@@ -44,56 +46,54 @@ export function WindowFields({
           }}
         >
           <label className="text-sm">
-            Отступ окна {i + 1}, см
+            Отступ окна {i + 1}, {unit}
             <Input
               className="w-28"
               name="offset"
               type="number"
               min="0"
               step="any"
-              defaultValue={door.offset * 100}
+              defaultValue={door.offset * factor}
               required
             />
           </label>
           <label className="text-sm">
-            Ширина окна {i + 1}, см
+            Ширина окна {i + 1}, {unit}
             <Input
               className="w-28"
               name="width"
               type="number"
-              min="1"
+              min={0.01 * factor}
               step="any"
-              defaultValue={door.width * 100}
+              defaultValue={door.width * factor}
               required
             />
           </label>
           <label className="text-sm">
-            Высота окна {i + 1}, см
+            Высота окна {i + 1}, {unit}
             <Input
               className="w-28"
               name="height"
               type="number"
-              min="1"
+              min={0.01 * factor}
               step="any"
-              defaultValue={door.height * 100}
+              defaultValue={door.height * factor}
               required
             />
           </label>
           <label className="text-sm">
-            Подоконник {i + 1}, см
+            Подоконник {i + 1}, {unit}
             <Input
               className="w-28"
               name="sill"
               type="number"
-              min="1"
+              min={0.01 * factor}
               step="any"
-              defaultValue={door.sill * 100}
+              defaultValue={door.sill * factor}
               required
             />
           </label>
-          <Button type="submit">
-            Изменить окно {i + 1}
-          </Button>
+          <Button type="submit">Изменить окно {i + 1}</Button>
           <Button
             type="button"
             variant="outline"
@@ -123,10 +123,10 @@ export function WindowFields({
               windows: [
                 ...windows,
                 {
-                  offset: Number(f.get("offset")) / 100,
-                  width: Number(f.get("width")) / 100,
-                  height: Number(f.get("height")) / 100,
-                  sill: Number(f.get("sill")) / 100,
+                  offset: Number(f.get("offset")) / factor,
+                  width: Number(f.get("width")) / factor,
+                  height: Number(f.get("height")) / factor,
+                  sill: Number(f.get("sill")) / factor,
                 },
               ],
             },
@@ -134,50 +134,50 @@ export function WindowFields({
         }}
       >
         <label className="text-sm">
-          Отступ нового окна, см
+          Отступ нового окна, {unit}
           <Input
             className="w-32"
             name="offset"
             type="number"
             min="0"
             step="any"
-            defaultValue="50"
+            defaultValue={(50 / 100) * factor}
             required
           />
         </label>
         <label className="text-sm">
-          Ширина нового окна, см
+          Ширина нового окна, {unit}
           <Input
             className="w-32"
             name="width"
             type="number"
-            min="1"
+            min={0.01 * factor}
             step="any"
-            defaultValue="150"
+            defaultValue={(150 / 100) * factor}
             required
           />
         </label>
         <label className="text-sm">
-          Высота нового окна, см
+          Высота нового окна, {unit}
           <Input
             className="w-32"
             name="height"
             type="number"
-            min="1"
+            min={0.01 * factor}
             step="any"
-            defaultValue="140"
+            defaultValue={(140 / 100) * factor}
             required
           />
         </label>
         <label className="text-sm">
-          Подоконник нового окна, см
+          Подоконник нового окна, {unit}
           <Input
             className="w-32"
             name="sill"
             type="number"
-            min="1"
+            min={0.01 * factor}
             step="any"
-            defaultValue="90"
+            defaultValue={(90 / 100) * factor}
             required
           />
         </label>

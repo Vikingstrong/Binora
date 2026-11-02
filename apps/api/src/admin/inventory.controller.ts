@@ -1,10 +1,15 @@
-import { PlanEditorDto, PlanEditorInputDto, editorInput } from './plan-editor.dto.js';
+import {
+  PlanEditorDto,
+  PlanEditorInputDto,
+  editorInput,
+} from './plan-editor.dto.js';
 import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import { ImageProcessor, type ImageUpload } from '../media/image-processor.js';
 import { LocalPhotoStorage } from '../media/local-photo-storage.js';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -69,23 +74,34 @@ export class InventoryController {
   @Header('Cache-Control', 'no-store')
   @Get('plans/:planId/editor')
   @ApiOkResponse({ type: PlanEditorDto })
-  editor(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
-    @Param('planId', ParseUUIDPipe) p: string) {
+  editor(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string,
+  ) {
     return this.inventory.editor(req.currentUser.id, b, p);
   }
   @Header('Cache-Control', 'no-store')
   @Put('plans/:planId/editor')
   @ApiBody({ type: PlanEditorInputDto })
   @ApiOkResponse({ type: PlanEditorDto })
-  saveEditor(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
-    @Param('planId', ParseUUIDPipe) p: string, @Body() input: unknown) {
+  saveEditor(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string,
+    @Body() input: unknown,
+  ) {
     return this.inventory.editor(req.currentUser.id, b, p, editorInput(input));
   }
   @Get('plans/:planId/drawing')
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ description: 'Приватная подложка редактора, image/webp' })
-  async drawing(@Req() req: AuthRequest, @Param('buildingId', ParseUUIDPipe) b: string,
-    @Param('planId', ParseUUIDPipe) p: string, @Res() res: Response) {
+  async drawing(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) p: string,
+    @Res() res: Response,
+  ) {
     const key = await this.inventory.drawing(req.currentUser.id, b, p);
     res.setHeader('Content-Type', 'image/webp');
     res.setHeader('Cache-Control', 'no-store');
@@ -135,6 +151,90 @@ export class InventoryController {
       await this.storage.remove(key);
       throw e;
     }
+  }
+  @Put('plans/:planId')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name', 'revision', 'mode', 'geometryAction'],
+      properties: {
+        name: { type: 'string', maxLength: 160 },
+        revision: { type: 'integer', minimum: 0 },
+        mode: { type: 'string', enum: ['update', 'copy'] },
+        geometryAction: { type: 'string', enum: ['keep', 'reset'] },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOkResponse({
+    schema: { type: 'object', properties: { id: { type: 'string' } } },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 4 },
+    }),
+  )
+  async updatePlan(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) id: string,
+    @Body()
+    data: {
+      name?: unknown;
+      revision?: unknown;
+      mode?: unknown;
+      geometryAction?: unknown;
+    },
+    @UploadedFile() file?: ImageUpload,
+  ) {
+    await this.inventory.plans(req.currentUser.id, b);
+    if (!['update', 'copy'].includes(String(data.mode)))
+      throw new BadRequestException();
+    let key: string | undefined;
+    if (file) {
+      const image = await this.images.process(file, {
+        maxBytes: 5 * 1024 * 1024,
+        minDimension: 100,
+        maxDimension: 2400,
+      });
+      key = randomUUID() + '.webp';
+      await this.storage.put(key, image.data);
+    }
+    try {
+      return await this.inventory.managePlan(
+        req.currentUser.id,
+        b,
+        id,
+        data,
+        key ? '/api/media/drawings/' + key : undefined,
+      );
+    } catch (e) {
+      if (key) await this.storage.remove(key);
+      throw e;
+    }
+  }
+  @Delete('plans/:planId')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['revision'],
+      properties: { revision: { type: 'integer', minimum: 0 } },
+    },
+  })
+  @ApiOkResponse({
+    schema: { type: 'object', properties: { id: { type: 'string' } } },
+  })
+  removePlan(
+    @Req() req: AuthRequest,
+    @Param('buildingId', ParseUUIDPipe) b: string,
+    @Param('planId', ParseUUIDPipe) id: string,
+    @Body() data: { revision?: unknown },
+  ) {
+    return this.inventory.managePlan(req.currentUser.id, b, id, {
+      ...data,
+      mode: 'delete',
+    });
   }
   @Get('photos/:id')
   async image(
@@ -253,4 +353,3 @@ export class InventoryController {
     return this.inventory.generate(req.currentUser.id, b, data, false);
   }
 }
-

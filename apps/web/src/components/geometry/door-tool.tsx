@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
+import { useLengthUnit } from "./length-unit";
 import type { DoorOpening, FloorPlanGeometry } from "@binora/geometry";
 import { applyCommands, type EditorCommand } from "@binora/geometry/editor";
 type Opening = DoorOpening & { sill?: number };
@@ -39,6 +40,9 @@ function DoorShape({
   ) => void;
   onChoose: (c: Candidate) => void;
 }) {
+  const { unit, factor } = useLengthUnit();
+  const display = (value: number) =>
+    (value * factor).toFixed(unit === "м" ? 2 : 0);
   const q = (() => {
       const w = plan.walls.find((w) => w.id === c.wallId)!,
         a = plan.points.find((p) => p.id === w.startPointId)!,
@@ -142,9 +146,8 @@ function DoorShape({
           fontSize={scale / 65}
           fill={color}
         >
-          {Math.round(c.door.width * 100)} см · до A{" "}
-          {Math.round(c.door.offset * 100)} · до Б{" "}
-          {Math.round((c.length - c.door.offset - c.door.width) * 100)}
+          {display(c.door.width)} {unit} · до A {display(c.door.offset)} {unit}{" "}
+          · до Б {display(c.length - c.door.offset - c.door.width)} {unit}
         </text>
       )}
     </g>
@@ -162,6 +165,7 @@ export function useDoorTool(
   select: (id: string) => void,
   kind: "door" | "window" = "door",
 ) {
+  const [chosen, setChosen] = useState<Candidate | null>(null);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [pending, setPending] = useState(false);
   const drag = useRef<{
@@ -257,6 +261,7 @@ export function useDoorTool(
     return best;
   }
   function cancel() {
+    setChosen(null);
     drag.current = null;
     setPending(false);
     update(null);
@@ -300,6 +305,7 @@ export function useDoorTool(
         select(d.original.wallId);
       }
       update(null);
+      setChosen(d.moved && c?.valid ? c : d.original);
       return true;
     }
     if (!active) return false;
@@ -369,6 +375,7 @@ export function useDoorTool(
             onChoose={(c) => {
               activate();
               select(c.wallId);
+              setChosen(c);
               update(c);
             }}
           />
@@ -398,6 +405,7 @@ export function useDoorTool(
     dragging: () => Boolean(drag.current),
     pending,
     candidate,
+    chosen,
     confirm: () => {
       if (candidate?.valid) {
         commit(commands(candidate));

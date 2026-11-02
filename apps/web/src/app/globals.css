@@ -315,3 +315,6 @@
 
 :root { --window-marker: #2563eb; }
 .dark { --window-marker: #60a5fa; }
+
+:root { --editor-selection: #0b7a6b; }
+.dark { --editor-selection: #4bc8b6; }

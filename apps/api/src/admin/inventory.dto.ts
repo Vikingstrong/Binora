@@ -84,6 +84,12 @@ export function apartmentInput(value: unknown): Omit<ApartmentInputDto, never> {
   };
 }
 export class PlanDto {
+  @ApiProperty() editorRevision!: number;
+  @ApiProperty({
+    type: 'object',
+    properties: { apartments: { type: 'integer' } },
+  })
+  _count!: { apartments: number };
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ nullable: true, type: String }) drawingUrl!: string | null;

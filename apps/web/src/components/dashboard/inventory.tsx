@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { PlanLibrary, type LibraryPlan } from "./plan-library";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +21,7 @@ type Apartment = {
   photos?: { id: string }[];
 };
 type Floor = { id: string; number: number; apartments: Apartment[] };
-type Plan = { id: string; name: string; drawingUrl: string | null };
+type Plan = LibraryPlan;
 const blank = (): Apartment => ({
   number: "",
   rooms: 1,
@@ -443,8 +443,9 @@ export function Inventory({
           >
             <p className="text-muted-foreground">
               Заполните квартиры одного этажа. Шаблон повторится на выбранных
-              этажах. Существующие квартиры сохраняются; новые номера должны быть уникальны в корпусе. После создания каждую квартиру можно изменить
-              отдельно.
+              этажах. Существующие квартиры сохраняются; новые номера должны
+              быть уникальны в корпусе. После создания каждую квартиру можно
+              изменить отдельно.
             </p>
             <div className="grid gap-4 sm:grid-cols-3">
               {(["from", "to", "startNumber"] as const).map((k, i) => (
@@ -541,12 +542,17 @@ export function Inventory({
         )}
         {mode === "plans" && (
           <>
-            <p>Один чертёж можно использовать в нескольких квартирах.</p>
-            <ul className="space-y-2">
-              {plans.map((p) => (
-                <li key={p.id}>{p.name} — <Link className="text-link underline" href={`/geometry-editor/${building.id}/${p.id}`}>Редактировать 3D-планировку</Link></li>
-              ))}
-            </ul>
+            <Button variant="outline" onClick={() => void act(load)}>
+              Обновить библиотеку
+            </Button>
+            <PlanLibrary
+              plans={plans}
+              buildingId={building.id}
+              refresh={load}
+              act={act}
+              busy={busy}
+              error={error}
+            />
             <form
               className="space-y-4"
               onSubmit={(e) => {
@@ -580,4 +586,3 @@ export function Inventory({
     </section>
   );
 }
-

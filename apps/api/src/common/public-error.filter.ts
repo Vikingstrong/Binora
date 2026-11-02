@@ -62,6 +62,7 @@ export class PublicErrorFilter implements ExceptionFilter {
       typeof exception.getResponse() === 'object'
     ) {
       const photoMessages: Record<string, string> = {
+        VIEW_GEOMETRY_UNAVAILABLE: 'Для квартиры пока нет доступной геометрии. Просмотр не списан.',
         EDITOR_REVISION_CONFLICT: 'Планировка изменена в другом окне. Сохраните свою копию и заново загрузите проект.',
         NO_MESSAGE_ADMIN:
           'У компании пока нет администратора для переписки. Попробуйте позвонить или написать в WhatsApp.',
@@ -82,6 +83,11 @@ export class PublicErrorFilter implements ExceptionFilter {
         code = photoCode;
         message = photoMessages[photoCode];
       }
+    }
+    if (status === 403 && exception instanceof HttpException && typeof exception.getResponse() === 'object') {
+      const viewerCode = (exception.getResponse() as { code?: string }).code;
+      if (viewerCode === 'VIEW_BALANCE_EMPTY') { code = viewerCode; message = 'Недостаточно 3D-просмотров'; }
+      if (viewerCode === 'VIEW_ACCESS_REQUIRED') { code = viewerCode; message = 'Сначала разблокируйте 3D-просмотр квартиры'; }
     }
     if (
       status === 429 &&

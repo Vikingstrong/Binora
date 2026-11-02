@@ -1,3 +1,4 @@
+import { ApartmentViewerLink } from "@/components/viewer/apartment-viewer-link";
 import { ApartmentMessageButton } from "@/components/messages/apartment-message-button";
 import { Suspense } from 'react';
 import { connection } from 'next/server';
@@ -5,7 +6,6 @@ import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import { getPublicApartment, type PublicApartment } from '@/lib/public-apartments';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const statuses = {
@@ -47,7 +47,7 @@ async function ApartmentDetails({ params }: { params: Promise<{ id: string }> })
           <div><dt className="text-sm text-muted-foreground">Корпус</dt><dd className="font-semibold">{apartment.building.name}</dd></div>
         </dl>
         <ApartmentMessageButton apartmentId={apartment.id} />
-        <div className="space-y-2"><Button disabled>3D пока недоступно</Button><p className="text-sm text-muted-foreground">{apartment.has3d ? 'Просмотр в 3D будет подключён позже.' : 'Для этой планировки ещё не подготовлена 3D-геометрия.'}</p></div>
+        <ApartmentViewerLink apartmentId={apartment.id} has3d={apartment.has3d} />
       </section>
     </div>
     {apartment.description && <section className="mb-8 max-w-3xl space-y-4"><h2>О квартире</h2><p className="whitespace-pre-wrap">{apartment.description}</p></section>}

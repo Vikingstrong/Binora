@@ -41,6 +41,10 @@ const messagesAllowed: Record<string, RegExp> = {
   GET: new RegExp(`^(inbox|apartments/${uuid}|${uuid}(/recipients)?)$`),
   POST: new RegExp(`^(apartments/${uuid}|${uuid}/(send|claim|transfer))$`),
 };
+const viewerAllowed: Record<string, RegExp> = {
+  GET: new RegExp(`^apartments/${uuid}/(access|geometry)$`),
+  POST: new RegExp(`^apartments/${uuid}/unlock$`),
+};
 const fail = (status: number, code: string, message: string) =>
   NextResponse.json(
     { error: { code, message } },
@@ -77,12 +81,14 @@ export async function proxy(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
   namespace:
-    "auth" | "owner" | "admin" | "media" | "publications" | "messages" = "auth",
+    "auth" | "owner" | "admin" | "media" | "publications" | "messages" | "viewer" = "auth",
 ) {
   const path = (await context.params).path.join("/");
   if (
     !(
-      namespace === "messages"
+      namespace === "viewer"
+        ? viewerAllowed
+        : namespace === "messages"
         ? messagesAllowed
         : namespace === "owner"
           ? ownerAllowed

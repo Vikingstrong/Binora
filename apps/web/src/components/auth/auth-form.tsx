@@ -14,7 +14,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const query = useSearchParams();
   const next = query.get("next") ?? "";
   const destination =
-    /^\/messages(?:\/[0-9a-f-]{36})?(?:\?(?:apartment|project)=[0-9a-f-]{36})?$/.test(
+    /^\/apartments\/[0-9a-f-]{36}\/3d$/.test(next) || /^\/messages(?:\/[0-9a-f-]{36})?(?:\?(?:apartment|project)=[0-9a-f-]{36})?$/.test(
       next,
     )
       ? next

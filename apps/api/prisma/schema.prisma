@@ -106,6 +106,8 @@ model FloorPlan {
 }
 
 model Apartment {
+  viewGrants ApartmentViewGrant[]
+  viewBalanceEntries ViewBalanceEntry[]
   conversations Conversation[]
   description String @default("") @db.VarChar(5000)
   photos ApartmentPhoto[]
@@ -138,6 +140,8 @@ enum UserRole {
 }
 
 model User {
+  apartmentViewGrants ApartmentViewGrant[]
+  viewBalanceEntries ViewBalanceEntry[]
   conversations Conversation[] @relation("BuyerConversations")
   assignedConversations Conversation[] @relation("AssignedConversations")
   messages Message[]
@@ -245,3 +249,24 @@ model Message {
  @@index([senderId,createdAt])
 }
 
+
+model ApartmentViewGrant {
+  userId String @db.Uuid
+  apartmentId String @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  @@id([userId, apartmentId])
+  @@index([expiresAt])
+}
+model ViewBalanceEntry {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  apartmentId String @db.Uuid
+  delta Int
+  balanceAfter Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}

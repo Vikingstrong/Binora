@@ -6,6 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { generateWallBoxes, type FloorPlanGeometry } from "@binora/geometry";
 import { Button } from "@/components/ui/button";
 import { findWalkStart, moveAlongPlan } from "./movement";
+import { ViewerFrame } from "./viewer-frame";
 import { TouchJoystick } from "./touch-joystick";
 import { LookInput, type StickVector } from "./touch-input";
 type Action = "reset" | "top" | "left" | "right" | "in" | "out";
@@ -17,6 +18,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
   const stick = useRef<StickVector>({ x: 0, z: 0 });
   const updateStick = useCallback((value: StickVector) => { stick.current = value; }, []);
   const [joystickReset, setJoystickReset] = useState(0);
+  const displayChanged = useCallback(() => { held.current.clear(); stick.current = { x: 0, z: 0 }; setJoystickReset(v => v + 1); }, []);
   const { resolvedTheme } = useTheme();
   const [walking, setWalking] = useState(false);
   const [error, setError] = useState("");
@@ -129,15 +131,15 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       boxGeometry.dispose();material.dispose();mesh.dispose();grid.geometry.dispose();(Array.isArray(grid.material)?grid.material:[grid.material]).forEach(m=>m.dispose());renderer.dispose();canvas.remove();};
   },[geometry,resolvedTheme,walking,retry]);
   function retryScene(){setError("");setRetry(v=>v+1);}
-  return <div className="space-y-3">
+  return <ViewerFrame onDisplayChange={displayChanged}>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Режим и камера">
       <Button variant={walking?"outline":"default"} onClick={()=>{held.current.clear();setWalking(false);}}>Осмотр</Button>
       <Button variant={walking?"default":"outline"} onClick={()=>{held.current.clear();setWalking(true);}}>Прогулка</Button>
       {([["reset","Начальный ракурс"],["top","Сверху"],["left","Повернуть влево"],["right","Повернуть вправо"],["in","Приблизить"],["out","Отдалить"]] as const).filter(([value])=>!walking||['reset','left','right'].includes(value)).map(([value,label])=><Button key={value} variant="outline" disabled={Boolean(error)} onClick={()=>{if(value==="reset")setJoystickReset(v=>v+1);action.current?.(value);}}>{label}</Button>)}
     </div>
-    <div className="relative overflow-hidden rounded-xl border bg-card"><div ref={host} className="h-[60vh] min-h-80 max-h-[700px] w-full" />{walking&&!error&&<><TouchJoystick key={`${resolvedTheme}-${retry}-${joystickReset}`} onChange={updateStick} /><p aria-hidden="true" className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground">Правая часть — поворот взгляда</p></>}{error&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"><p>{error}</p><Button onClick={retryScene}>Повторить запуск сцены</Button></div>}</div>
+    <div className="relative overflow-hidden rounded-xl border bg-card group-data-[expanded=true]/viewer:min-h-48 group-data-[expanded=true]/viewer:flex-1 group-data-[expanded=true]/viewer:shrink-0"><div ref={host} className="h-[60vh] min-h-80 max-h-[700px] w-full group-data-[expanded=true]/viewer:absolute group-data-[expanded=true]/viewer:inset-0 group-data-[expanded=true]/viewer:h-full group-data-[expanded=true]/viewer:min-h-0 group-data-[expanded=true]/viewer:max-h-none" />{walking&&!error&&<><TouchJoystick key={`${resolvedTheme}-${retry}-${joystickReset}`} onChange={updateStick} /><p aria-hidden="true" className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground">Правая часть — поворот взгляда</p></>}{error&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"><p>{error}</p><Button onClick={retryScene}>Повторить запуск сцены</Button></div>}</div>
     {walking&&<details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">Кнопки движения — альтернатива джойстику</summary><div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Движение в квартире">{([["forward","Вперёд"],["back","Назад"],["left","Шаг влево"],["right","Шаг вправо"]] as const).map(([direction,label])=><Button key={direction} variant="outline" disabled={Boolean(error)} onPointerDown={e=>{if(e.isPrimary&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);held.current.add(direction);}}} onPointerUp={()=>held.current.delete(direction)} onPointerCancel={()=>held.current.delete(direction)} onLostPointerCapture={()=>held.current.delete(direction)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();held.current.add(direction);}}} onKeyUp={()=>held.current.delete(direction)} onBlur={()=>held.current.delete(direction)}>{label}</Button>)}</div></details>}
     <p className="text-sm text-muted-foreground">{walking?"На телефоне: левый джойстик — движение, перетаскивание правой части — взгляд. Оба пальца работают одновременно. На ПК: WASD или стрелки и перетаскивание мышью. Высота взгляда 1,65 м. Камера не проходит сквозь стены.":"Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Управление также доступно кнопками."}</p>
     <p className="text-sm text-muted-foreground">Сейчас показаны сохранённые стены. Сетка — ориентир, а не план пола. Пол, потолок, двери и окна появятся после поддержки их геометрии.</p>
-  </div>;
+  </ViewerFrame>;
 }

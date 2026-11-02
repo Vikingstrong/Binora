@@ -4,10 +4,15 @@ export interface PlanPoint {
   readonly x: number;
   readonly z: number;
 }
+export interface DoorOpening { readonly offset: number; readonly width: number; readonly height: number; }
+export interface WindowOpening extends DoorOpening { readonly sill: number; }
+export interface ViewerSettings { readonly lighting: 'day' | 'night'; readonly spawn?: { readonly x: number; readonly z: number; readonly yaw: number }; }
 export interface PlanWall {
   readonly id: string;
   readonly startPointId: string;
   readonly endPointId: string;
+  readonly doors?: readonly DoorOpening[];
+  readonly windows?: readonly WindowOpening[];
   readonly height?: number;
   readonly thickness?: number;
 }
@@ -17,6 +22,7 @@ export interface FloorPlanGeometry {
   readonly defaults: { readonly height: number; readonly thickness: number };
   readonly points: readonly PlanPoint[];
   readonly walls: readonly PlanWall[];
+  readonly viewer?: ViewerSettings;
 }
 export interface WallBox {
   readonly id: string;
@@ -72,7 +78,7 @@ function unique(seen: Set<string>, value: string, path: string) {
 
 /** Strict validation and a fresh copy; the caller's object is never mutated. */
 export function parseGeometry(input: unknown): FloorPlanGeometry {
-  const root = object(input, '$', ['version', 'units', 'defaults', 'points', 'walls']);
+  const root = object(input, '$', ['version', 'units', 'defaults', 'points', 'walls', 'viewer']);
   if (root.version !== 1) fail('$.version', 'поддерживается только версия 1');
   if (root.units !== 'm') fail('$.units', 'поддерживаются только метры (m)');
   const defaults = object(root.defaults, '$.defaults', ['height', 'thickness']);
@@ -91,7 +97,7 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
   const edges = new Set<string>();
   const walls = array(root.walls, '$.walls').map((value, index): PlanWall => {
     const path = `$.walls[${index}]`;
-    const wall = object(value, path, ['id', 'startPointId', 'endPointId', 'height', 'thickness']);
+    const wall = object(value, path, ['id', 'startPointId', 'endPointId', 'height', 'thickness', 'doors', 'windows']);
     const wallId = id(wall.id, `${path}.id`);
     unique(wallIds, wallId, `${path}.id`);
     const startPointId = id(wall.startPointId, `${path}.startPointId`);
@@ -107,8 +113,27 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
     const edge = JSON.stringify([startPointId, endPointId].sort());
     if (edges.has(edge)) fail(path, 'стена между этими точками уже существует');
     edges.add(edge);
+    const doors = wall.doors === undefined ? undefined : array(wall.doors, `${path}.doors`).map((value, i): DoorOpening => {
+      const p = `${path}.doors[${i}]`, d = object(value, p, ['offset', 'width', 'height']);
+      const offset = number(d.offset, `${p}.offset`), width = number(d.width, `${p}.width`, true), doorHeight = number(d.height, `${p}.height`, true);
+      if (offset < 0 || offset + width > length || doorHeight > (wall.height === undefined ? height : number(wall.height, `${path}.height`, true))) fail(p, 'проём выходит за границы стены');
+      return { offset, width, height: doorHeight };
+    }).sort((a, b) => a.offset - b.offset);
+    if (doors && doors.length > 32) fail(`${path}.doors`, 'не более 32 проёмов в стене');
+    if (doors?.some((d, i) => i > 0 && d.offset < doors[i - 1]!.offset + doors[i - 1]!.width)) fail(`${path}.doors`, 'проёмы пересекаются');
+    const windows = wall.windows === undefined ? undefined : array(wall.windows, `${path}.windows`).map((value,i): WindowOpening => {
+      const p = `${path}.windows[${i}]`, w = object(value,p,['offset','width','height','sill']);
+      const offset=number(w.offset,`${p}.offset`),width=number(w.width,`${p}.width`,true),windowHeight=number(w.height,`${p}.height`,true),sill=number(w.sill,`${p}.sill`,true);
+      if(offset<0||offset+width>length||sill+windowHeight>(wall.height===undefined?height:number(wall.height,`${path}.height`,true)))fail(p,'окно выходит за границы стены');
+      return {offset,width,height:windowHeight,sill};
+    }).sort((a,b)=>a.offset-b.offset);
+    if(windows && windows.length>32)fail(`${path}.windows`,'не более 32 окон в стене');
+    const openings=[...(doors??[]),...(windows??[])].sort((a,b)=>a.offset-b.offset);
+    if(openings.some((o,i)=>i>0&&o.offset<openings[i-1]!.offset+openings[i-1]!.width))fail(path,'дверные и оконные проёмы пересекаются');
     return {
       id: wallId, startPointId, endPointId,
+      ...(windows === undefined ? {} : { windows }),
+      ...(doors === undefined ? {} : { doors }),
       ...(wall.height === undefined ? {} : { height: number(wall.height, `${path}.height`, true) }),
       ...(wall.thickness === undefined ? {} : { thickness: number(wall.thickness, `${path}.thickness`, true) }),
     };
@@ -136,7 +161,20 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
       if (overlap>tolerance) fail(`$.walls[${b.index}]`, `стена накладывается на стену ${walls[a.index]!.id}; удалите повторяющийся участок`);
     }
   }
-  return { version: 1, units: 'm', defaults: { height, thickness }, points, walls };
+  let viewer: ViewerSettings | undefined;
+  if (root.viewer !== undefined) {
+    const v = object(root.viewer, '$.viewer', ['lighting', 'spawn']);
+    if (v.lighting !== 'day' && v.lighting !== 'night') fail('$.viewer.lighting', 'ожидается day или night');
+    let spawn: ViewerSettings['spawn'];
+    if (v.spawn !== undefined) {
+      const p = object(v.spawn, '$.viewer.spawn', ['x', 'z', 'yaw']);
+      const x = number(p.x, '$.viewer.spawn.x'), z = number(p.z, '$.viewer.spawn.z'), yaw = number(p.yaw, '$.viewer.spawn.yaw');
+      if (Math.abs(x) > 10000 || Math.abs(z) > 10000 || Math.abs(yaw) > Math.PI * 2) fail('$.viewer.spawn', 'координаты до 10 км, направление от -2π до 2π');
+      spawn = { x, z, yaw };
+    }
+    viewer = { lighting: v.lighting, ...(spawn ? { spawn } : {}) };
+  }
+  return { version: 1, units: 'm', defaults: { height, thickness }, points, walls, ...(viewer ? { viewer } : {}) };
 }
 
 /** Pure CPU calculation; creates no renderer, GPU resources, or database writes. */
@@ -159,5 +197,53 @@ export function generateWallBoxes(input: unknown): WallBox[] {
       // Three.js rotates local +X towards -Z for positive Y rotation.
       rotationY: -Math.atan2(dz, dx),
     };
+  });
+}
+
+export interface FloorRectangle {
+  /** Horizontal dimensions along world X and Z, in metres. */
+  readonly size: readonly [number, number];
+  /** The walkable surface is always at world Y = 0. */
+  readonly position: readonly [number, 0, number];
+}
+
+/** Derived from wall volumes; unconnected draft points do not enlarge the floor. */
+export function generateFloorRectangle(input: unknown): FloorRectangle | null {
+  const walls = generateWallBoxes(input);
+  if (!walls.length) return null;
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const wall of walls) {
+    const cos = Math.abs(Math.cos(wall.rotationY)), sin = Math.abs(Math.sin(wall.rotationY));
+    const halfX = cos * (wall.size[0] / 2) + sin * (wall.size[2] / 2);
+    const halfZ = sin * (wall.size[0] / 2) + cos * (wall.size[2] / 2);
+    minX = Math.min(minX, wall.position[0] - halfX);
+    maxX = Math.max(maxX, wall.position[0] + halfX);
+    minZ = Math.min(minZ, wall.position[2] - halfZ);
+    maxZ = Math.max(maxZ, wall.position[2] + halfZ);
+  }
+  const width = maxX - minX, depth = maxZ - minZ;
+  if (![minX, maxX, minZ, maxZ, width, depth].every(Number.isFinite) || width <= 0 || depth <= 0)
+    fail('$.walls', 'габариты пола должны быть конечными и положительными');
+  return { size: [width, depth], position: [minX / 2 + maxX / 2, 0, minZ / 2 + maxZ / 2] };
+}
+
+/** Door/window openings are empty space; retain piers, lintels and window sill walls. */
+export function generateWallSegments(input: unknown): WallBox[] {
+  const plan = parseGeometry(input), boxes = generateWallBoxes(plan);
+  return boxes.flatMap((box, index) => {
+    const wall = plan.walls[index]!;
+    const doors = [...(wall.doors??[]).map(d=>({...d,sill:0})), ...(wall.windows??[])].sort((a,b)=>a.offset-b.offset);
+    if (!doors?.length) return [box];
+    const pieces: WallBox[] = [];
+    const piece = (from: number, to: number, bottom: number, top = box.size[1]) => {
+      if (to - from <= MIN_WALL_LENGTH || top - bottom <= MIN_WALL_LENGTH) return;
+      const along = (from + to - box.size[0]) / 2;
+      pieces.push({ id: `${box.id}_part_${pieces.length}`, size: [to - from, top - bottom, box.size[2]],
+        position: [box.position[0] + along * Math.cos(box.rotationY), (top + bottom) / 2, box.position[2] - along * Math.sin(box.rotationY)], rotationY: box.rotationY });
+    };
+    let cursor = 0;
+    for (const door of doors) { piece(cursor, door.offset, 0); piece(door.offset, door.offset + door.width, 0, door.sill); piece(door.offset, door.offset + door.width, door.sill + door.height); cursor = door.offset + door.width; }
+    piece(cursor, box.size[0], 0);
+    return pieces;
   });
 }

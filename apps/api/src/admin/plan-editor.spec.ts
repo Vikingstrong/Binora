@@ -69,6 +69,11 @@ describe('Plan editor persistence and permissions', () => {
     await expect(service.editor('actor', 'building', 'plan', { ...input(), calibration: { width: 100, height: 100, scale: 0.01 } })).rejects.toMatchObject({ status: 400 });
     expect(writes).toBe(0);
   });
+  it('persists window/door openings and client defaults in the same geometry snapshot', async () => {
+    const extended = { ...geometry, points: [{ id: 'a', x: 0, z: 0 }, { id: 'b', x: 4, z: 0 }], walls: [{ id: 'ab', startPointId: 'a', endPointId: 'b', doors: [{ offset: 1, width: 0.9, height: 2.1 }], windows: [{ offset: 2, width: 1, height: 1.4, sill: 0.9 }] }], viewer: { lighting: 'night', spawn: { x: 1, z: 1, yaw: 0.5 } } };
+    await service.editor('actor', 'building', 'plan', { ...input(), geometry: extended });
+    expect(await service.editor('actor', 'building', 'plan')).toMatchObject({ revision: 1, geometry: extended });
+  });
   it('round-trips calibration separately from geometry', async () => {
     const calibration = { width: 100, height: 200, scale: 0.01 };
     await expect(service.editor('actor', 'building', 'plan', { ...input(), calibration })).resolves.toMatchObject({ calibration, geometry });

@@ -15,3 +15,6 @@
 - [0012 — Ревизии и калибровка редактора](0012-plan-editor-persistence.md): accepted; сохранение и миграции проверены на отдельном PostgreSQL.
 
 - [0014 — Клиентский 3D и доступы](0014-client-3d-access.md): accepted (DEV-033).
+- [0013 — Автоматический пол по габаритам стен](0013-automatic-floor.md): accepted; Y=0, производный прямоугольник без изменения JSON/БД.
+- [0015 — Дверные проёмы и вход клиента](0015-editor-doors-and-entry.md): accepted; необязательные поля JSON, day/night, zoom под курсором.
+- [0016 — Оконные проёмы](0016-window-openings.md): accepted; windows в JSON, отдельный инструмент/слой, стена под подоконником.

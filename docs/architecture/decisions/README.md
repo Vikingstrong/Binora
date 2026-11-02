@@ -13,3 +13,5 @@
 - [0011 — Общие точки и отдельный расчёт стен](0011-wall-geometry.md): accepted.
 
 - [0012 — Ревизии и калибровка редактора](0012-plan-editor-persistence.md): accepted; сохранение и миграции проверены на отдельном PostgreSQL.
+
+- [0014 — Клиентский 3D и доступы](0014-client-3d-access.md): accepted (DEV-033).

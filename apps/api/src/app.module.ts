@@ -1,3 +1,4 @@
+import { ViewerModule } from './viewer/viewer.module.js';
 import { MessagesModule } from './messages/messages.module.js';
 import { MediaModule } from './media/media.module.js';
 import { AdminModule } from './admin/admin.module.js';
@@ -15,6 +16,7 @@ import { AppService } from './app.service.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ApartmentsModule,
+    ViewerModule,
     AuthModule,
     OwnerModule,
     AdminModule,

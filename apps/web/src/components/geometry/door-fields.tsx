@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { useLengthUnit } from "./length-unit";
 import type { PlanWall, DoorOpening } from "@binora/geometry";
 import type { EditorCommand } from "@binora/geometry/editor";
@@ -178,6 +179,9 @@ export function DoorFields({
 }
 
 function DoorOptions({ door, name }: { door?: DoorOpening; name: string }) {
+  const [type, setType] = useState(
+    door ? (door.type ?? "passage") : "interior",
+  );
   return (
     <div className="grid w-full gap-3 sm:grid-cols-3">
       <label className="text-sm">
@@ -185,36 +189,59 @@ function DoorOptions({ door, name }: { door?: DoorOpening; name: string }) {
         <select
           name="type"
           aria-label={`Тип: ${name}`}
-          defaultValue={door ? (door.type ?? "passage") : "interior"}
+          value={type}
+          onChange={(e) =>
+            setType(e.target.value as NonNullable<DoorOpening["type"]>)
+          }
           className="h-10 w-full rounded-lg border bg-field px-3"
         >
           <option value="passage">Открытый проём</option>
           <option value="interior">Межкомнатная дверь</option>
-          <option value="entrance">Входная дверь</option>
+          <option value="entrance">Входная дверь · закрыта</option>
+          <option value="double">Двустворчатая дверь</option>
         </select>
       </label>
-      <label className="text-sm">
-        Петли
-        <select
-          name="hinge"
-          defaultValue={door?.hinge ?? "start"}
-          className="h-10 w-full rounded-lg border bg-field px-3"
-        >
-          <option value="start">У начала проёма</option>
-          <option value="end">У конца проёма</option>
-        </select>
-      </label>
-      <label className="text-sm">
-        Сторона открывания
-        <select
-          name="swing"
-          defaultValue={door?.swing ?? "sideA"}
-          className="h-10 w-full rounded-lg border bg-field px-3"
-        >
-          <option value="sideB">Сторона 1 на плане</option>
-          <option value="sideA">Сторона 2 на плане</option>
-        </select>
-      </label>
+      {type === "interior" ? (
+        <label className="text-sm">
+          Петли
+          <select
+            name="hinge"
+            defaultValue={door?.hinge ?? "start"}
+            className="h-10 w-full rounded-lg border bg-field px-3"
+          >
+            <option value="start">У начала проёма</option>
+            <option value="end">У конца проёма</option>
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="hinge" value={door?.hinge ?? "start"} />
+      )}
+      {type === "interior" || type === "double" ? (
+        <label className="text-sm">
+          Сторона открывания
+          <select
+            name="swing"
+            defaultValue={door?.swing ?? "sideA"}
+            className="h-10 w-full rounded-lg border bg-field px-3"
+          >
+            <option value="sideB">Сторона 1 на плане</option>
+            <option value="sideA">Сторона 2 на плане</option>
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="swing" value={door?.swing ?? "sideA"} />
+      )}
+      {type === "entrance" && (
+        <p className="text-sm text-muted-foreground">
+          Входная дверь всегда закрыта и не открывается в прогулке.
+        </p>
+      )}
+      {type === "double" && (
+        <p className="text-sm text-muted-foreground">
+          Две равные створки открываются вместе. Ширина задаётся для всего
+          проёма.
+        </p>
+      )}
     </div>
   );
 }

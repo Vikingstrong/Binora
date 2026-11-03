@@ -12,7 +12,7 @@ export interface OpeningDimensions {
   readonly height: number;
 }
 export interface DoorOpening extends OpeningDimensions {
-  readonly type?: "passage" | "interior" | "entrance";
+  readonly type?: "passage" | "interior" | "entrance" | "double";
   readonly hinge?: "start" | "end";
   readonly swing?: "sideA" | "sideB";
 }
@@ -188,9 +188,13 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
                 d.type !== undefined &&
                 d.type !== "passage" &&
                 d.type !== "interior" &&
-                d.type !== "entrance"
+                d.type !== "entrance" &&
+                d.type !== "double"
               )
-                fail(`${p}.type`, "ожидается passage, interior или entrance");
+                fail(
+                  `${p}.type`,
+                  "ожидается passage, interior, entrance или double",
+                );
               if (
                 d.hinge !== undefined &&
                 d.hinge !== "start" &&
@@ -771,7 +775,7 @@ export function generateWindowParts(input: unknown): {
 
 export interface DoorModel {
   readonly id: string;
-  readonly type: "interior" | "entrance";
+  readonly type: "interior" | "entrance" | "double";
   readonly position: readonly [number, number, number];
   readonly rotationY: number;
   readonly width: number;
@@ -791,7 +795,7 @@ export function generateDoorModels(input: unknown): DoorModel[] {
       ux = (b.x - a.x) / length,
       uz = (b.z - a.z) / length;
     return (w.doors ?? []).flatMap((d, i) =>
-      d.type === "interior" || d.type === "entrance"
+      d.type === "interior" || d.type === "entrance" || d.type === "double"
         ? [
             {
               id: `${w.id}_door_${i}`,
@@ -812,6 +816,33 @@ export function generateDoorModels(input: unknown): DoorModel[] {
         : [],
     );
   });
+}
+/** Two equal leaves share one frame and open together around opposite jambs. */
+export function doorLeaves(d: DoorModel): DoorModel[] {
+  if (d.type !== "double") return [d];
+  const width = d.width / 2 + d.frame;
+  const shift = d.width / 2 - d.frame;
+  return [
+    { ...d, width, hinge: "start" },
+    {
+      ...d,
+      width,
+      hinge: "end",
+      position: [
+        d.position[0] + Math.cos(d.rotationY) * shift,
+        d.position[1],
+        d.position[2] - Math.sin(d.rotationY) * shift,
+      ],
+    },
+  ];
+}
+export function doorLeafBoxes(d: DoorModel, angle: number): WallBox[] {
+  return doorLeaves(d).map((leaf) =>
+    doorLeafBox(
+      leaf,
+      d.type === "double" && leaf.hinge !== d.hinge ? -angle : angle,
+    ),
+  );
 }
 /** A moving leaf remains a solid obstacle; angle=0 means closed. */
 export function doorLeafBox(d: DoorModel, angle: number): WallBox {

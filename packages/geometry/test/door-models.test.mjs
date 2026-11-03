@@ -11,3 +11,5 @@ test('leaf and frame dimensions stay inside opening and models differ in depth',
  const interior=generateDoorModels({...plan,walls:[{...plan.walls[0],doors:[{...door,type:'interior'}]}]})[0];assert.equal(interior.depth,.04);
 });
 test('rejects invalid metadata and out-of-wall dimensions',()=>{for(const patch of [{type:'fake'},{hinge:'middle'},{swing:0},{width:10}])assert.throws(()=>parseGeometry({...plan,walls:[{...plan.walls[0],doors:[{...door,...patch}]}]}));});
+
+test('double door type survives export, parse and undo/redo',()=>{const e=new GeometryEditor(plan);e.execute([{type:'setDoors',id:'ab',doors:[{...door,type:'double',width:1.8}]}]);const json=e.exportJSON();assert.equal(parseGeometry(JSON.parse(json)).walls[0].doors[0].type,'double');assert.equal(generateDoorModels(JSON.parse(json))[0].type,'double');assert.equal(e.undo().walls[0].doors[0].type,'entrance');assert.equal(e.redo().walls[0].doors[0].type,'double');});

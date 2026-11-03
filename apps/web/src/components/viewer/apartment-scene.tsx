@@ -225,7 +225,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     };
     doorAction.current = () => {
       const d = refreshDoor();
-      if (!d) return;
+      if (!d || d.model.type === "entrance") return;
       d.target = Math.abs(d.target) > 0.1 ? 0 : doorOpenAngle(d.model);
       refreshDoor();
     };
@@ -664,7 +664,9 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
             <p className="text-sm">
               {doorHint.type === "entrance"
                 ? "Входная дверь"
-                : "Межкомнатная дверь"}
+                : doorHint.type === "double"
+                  ? "Двустворчатая дверь"
+                  : "Межкомнатная дверь"}
             </p>
             <Button
               className="touch-none"

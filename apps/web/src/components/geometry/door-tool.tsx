@@ -179,7 +179,7 @@ export function useDoorTool(
   select: (id: string) => void,
   kind: "door" | "window" = "door",
   windowType: "standard" | "panoramic" = "standard",
-  doorType: "passage" | "interior" | "entrance" = "interior",
+  doorType: "passage" | "interior" | "entrance" | "double" = "interior",
 ) {
   const [chosen, setChosen] = useState<Candidate | null>(null);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
@@ -290,8 +290,8 @@ export function useDoorTool(
                 })()
               : {
                   type: doorType,
-                  offset: along - 0.45,
-                  width: 0.9,
+                  offset: along - (doorType === "double" ? 0.8 : 0.45),
+                  width: doorType === "double" ? 1.6 : 0.9,
                   height: 2.1,
                   hinge: "start",
                   swing: "sideA",

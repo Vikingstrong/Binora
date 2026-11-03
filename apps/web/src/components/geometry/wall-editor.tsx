@@ -7,7 +7,7 @@ import {
   generateWallJunctions,
   generateWallSegments,
   generateDoorModels,
-  doorLeafBox,
+  doorLeafBoxes,
   generateWindowParts,
   parseGeometry,
   type FloorPlanGeometry,
@@ -152,9 +152,9 @@ function EditorContent({
   const [savedMessage, setSavedMessage] = useState("");
   const [draft, setDraft] = useState<FloorPlanGeometry | null>(null);
   const [tool, setTool] = useState<Tool>("draw");
-  const [doorType, setDoorType] = useState<"passage" | "interior" | "entrance">(
-    "interior",
-  );
+  const [doorType, setDoorType] = useState<
+    "passage" | "interior" | "entrance" | "double"
+  >("interior");
   const [windowType, setWindowType] = useState<"standard" | "panoramic">(
     "standard",
   );
@@ -262,7 +262,7 @@ function EditorContent({
     () => [
       ...generateWallSegments(geometry),
       ...generateWindowParts(geometry).glass,
-      ...generateDoorModels(geometry).map((d) => doorLeafBox(d, 0)),
+      ...generateDoorModels(geometry).flatMap((d) => doorLeafBoxes(d, 0)),
     ],
     [geometry],
   );
@@ -1597,7 +1597,8 @@ function EditorContent({
                   className="ml-2 h-10 rounded-lg border bg-field px-3"
                 >
                   <option value="interior">Межкомнатная</option>
-                  <option value="entrance">Входная</option>
+                  <option value="entrance">Входная · закрыта</option>
+                  <option value="double">Двустворчатая</option>
                   <option value="passage">Открытый проём</option>
                 </select>
               </label>

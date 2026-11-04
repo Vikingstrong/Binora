@@ -3,7 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { parseGeometry } from '@binora/geometry';
 export class PlanEditorInputDto {
   @ApiProperty({ minimum: 0, description: 'Ожидаемая ревизия; при конфликте 409' }) revision!: number;
-  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Строгий JSON геометрии v1, метры' }) geometry!: object;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Строгий JSON геометрии v1, метры; необязательные materials из встроенного каталога, масштаб повтора в метрах; rooms: контуры, названия, типы, связи со стенами и материал пола, площадь рассчитывается' }) geometry!: object;
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: { type: 'number' }, description: 'width/height пикселей, scale метров на пиксель, необязательные x/z смещения в метрах' }) calibration!: object | null;
 }
 export class PlanEditorDto {

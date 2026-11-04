@@ -97,6 +97,7 @@ function WindowForm({
       onSubmit={(e) => {
         e.preventDefault();
         const value: WindowOpening = {
+          ...w,
           type,
           panels,
           framePosition,
@@ -123,7 +124,7 @@ function WindowForm({
             {type === "panoramic"
               ? "Панорамное остекление от пола"
               : "Обычное окно с подоконником"}{" "}
-            · белая рама, светло-голубое стекло
+            · прозрачное стекло
           </p>
         </div>
         <svg

@@ -87,6 +87,33 @@ describe('FloorPlan editor HTTP', () => {
       .expect(200);
     expect(editor).toHaveBeenLastCalledWith(id, id, id, payload);
   });
+  it('accepts catalogue materials and rejects invalid ids and scales before persistence', async () => {
+    const send = (materials: object) => request(app.getHttpServer()).put(path)
+      .set('Cookie', `binora_session=${token}`).set('Origin', 'http://localhost:3000')
+      .set('X-Binora-Request', '1').send({ ...payload, geometry: { ...payload.geometry, materials } });
+    const materials = { floor: { id: 'oak', width: 0.2, height: 1.2, rotation: 90 } };
+    await send(materials).expect(200);
+    expect(editor).toHaveBeenLastCalledWith(id, id, id, expect.objectContaining({ geometry: { ...payload.geometry, materials } }));
+    editor.mockClear();
+    await send({ floor: { id: 'unknown' } }).expect(400);
+    await send({ floor: { id: 'oak', width: 0 } }).expect(400);
+    await send({ floor: { id: 'oak', url: 'https://example.com/texture' } }).expect(400);
+    expect(editor).not.toHaveBeenCalled();
+  });
+  it('accepts rooms and rejects overlaps or unknown fields before persistence', async () => {
+    const floor = { outline: [{x:0,z:0},{x:6,z:0},{x:6,z:5},{x:0,z:5}] };
+    const room = { id: 'r', name: 'Спальня', type: 'bedroom', outline: [{x:.1,z:.1},{x:2.9,z:.1},{x:2.9,z:4.9},{x:.1,z:4.9}], material: { id: 'oak' } };
+    const send = (rooms: object[]) => request(app.getHttpServer()).put(path)
+      .set('Cookie', `binora_session=${token}`).set('Origin', 'http://localhost:3000')
+      .set('X-Binora-Request', '1').send({ ...payload, geometry: { ...payload.geometry, floor, rooms } });
+    await send([room]).expect(200);
+    expect(editor).toHaveBeenLastCalledWith(id,id,id,expect.objectContaining({ geometry: { ...payload.geometry, floor, rooms: [room] } }));
+    editor.mockClear();
+    await send([room,{...room,id:'overlap'}]).expect(400);
+    await send([{...room,area:100}]).expect(400);
+    await send([{...room,material:{id:'external'}}]).expect(400);
+    expect(editor).not.toHaveBeenCalled();
+  });
   it('validates payload and CSRF before reaching persistence', async () => {
     await request(app.getHttpServer())
       .put(path)

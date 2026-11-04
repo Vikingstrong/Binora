@@ -32,6 +32,28 @@ describe('Plan editor persistence and permissions', () => {
     expect(await service.editor('actor', 'building', 'plan', input())).toMatchObject({ revision: 1, geometry });
     expect(writes).toBe(1);
   });
+  it('persists material selections and validates them at the API boundary', async () => {
+    const materials = { wall: { id: 'plaster', width: 0.5, height: 0.5 }, floor: { id: 'oak', rotation: 90 } };
+    const payload = editorInput({ ...input(), geometry: { ...geometry, materials } });
+    await service.editor('actor', 'building', 'plan', payload);
+    expect(await service.editor('actor', 'building', 'plan')).toMatchObject({ revision: 1, geometry: { materials } });
+    await service.editor('actor', 'building', 'plan', { ...payload, revision: 1 });
+    expect(writes).toBe(1);
+    for (const material of [{ id: 'external' }, { id: 'oak', width: 0 }, { id: 'oak', rotation: 45 }, { id: 'oak', url: 'https://example.com/tile' }]) {
+      expect(() => editorInput({ ...input(), geometry: { ...geometry, materials: { floor: material } } })).toThrow();
+    }
+  });
+  it('round-trips rooms, floor material and metadata with revision checks', async () => {
+    const floor = { outline: [{x:0,z:0},{x:6,z:0},{x:6,z:5},{x:0,z:5}] };
+    const rooms = [{ id: 'bedroom', name: 'Спальня', type: 'bedroom', outline: [{x:.1,z:.1},{x:2.9,z:.1},{x:2.9,z:4.9},{x:.1,z:4.9}], material: { id: 'oak', width: .2, height: 1.2, rotation: 90 } }];
+    const payload = editorInput({ ...input(), geometry: { ...geometry, floor, rooms } });
+    await service.editor('actor', 'building', 'plan', payload);
+    await expect(service.editor('actor', 'building', 'plan')).resolves.toMatchObject({ revision: 1, geometry: { floor, rooms } });
+    await service.editor('actor', 'building', 'plan', { ...payload, revision: 1 }); expect(writes).toBe(1);
+    await expect(service.editor('actor', 'building', 'plan', { ...payload, geometry: { ...payload.geometry, rooms: [] } })).rejects.toMatchObject({ status: 409 });
+    expect(() => editorInput({ ...input(), geometry: { ...geometry, floor, rooms: [rooms[0], { ...rooms[0], id: 'overlap' }] } })).toThrow();
+    expect(() => editorInput({ ...input(), geometry: { ...geometry, floor, rooms: [{ ...rooms[0], area: 100 }] } })).toThrow();
+  });
   it('does not rewrite identical JSON, including a different object key order', async () => {
     await service.editor('actor', 'building', 'plan', input());
     const reordered = { ...input(), revision: 1, geometry: { walls: [], points: [], defaults: { thickness: 0.2, height: 2.8 }, units: 'm', version: 1 } };

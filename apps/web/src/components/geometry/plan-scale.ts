@@ -66,6 +66,14 @@ export function planScaleCommands(
       type: "setFloor",
       floor: { outline: plan.floor.outline.map(position) },
     });
+  if (plan.rooms)
+    commands.push({
+      type: "setRooms",
+      rooms: plan.rooms.map((room) => ({
+        ...room,
+        outline: room.outline.map((p) => ({ ...p, ...position(p) })),
+      })),
+    });
   if (plan.viewer?.spawn)
     commands.push({
       type: "setViewer",
@@ -75,4 +83,12 @@ export function planScaleCommands(
       },
     });
   return commands;
+}
+
+/** Keep the measured pixel locations fixed while the image's world scale changes. */
+export function calibrationMarkers(
+  pixels: readonly { x: number; z: number }[],
+  underlay: { x: number; z: number; scale: number },
+) {
+  return pixels.map(p => ({ x: underlay.x + p.x * underlay.scale, z: underlay.z + p.z * underlay.scale }));
 }

@@ -1,13 +1,18 @@
 import * as THREE from "three";
 import {
   generateDoorModels,
+  parseGeometry,
   doorLeafBox,
   doorLeafBoxes,
   doorLeaves,
   doorFrameBoxes,
   type DoorModel,
+  type DoorMaterials,
+  type FloorPlanGeometry,
 } from "@binora/geometry";
 import { blocked, type PlanPosition } from "../viewer/movement.ts";
+import { targetMaterial, type MaterialTarget } from "./material-target.ts";
+import { physicalBox, type SurfaceLibrary } from "./surface-materials.ts";
 export type RenderedDoor = {
   model: DoorModel;
   root: THREE.Group;
@@ -21,8 +26,31 @@ export function addDoorModels(
   scene: THREE.Scene,
   plan: unknown,
   color: (token: string) => THREE.Color,
+  library?: SurfaceLibrary,
 ) {
-  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const geometries = new Map<string, THREE.BufferGeometry>();
+  const parsed = parseGeometry(plan);
+  const bindings = new Map<string, DoorMaterials | undefined>(
+    parsed.walls.flatMap((w) =>
+      (w.doors ?? []).map(
+        (d, i) => [`${w.id}_door_${i}`, d.materials] as const,
+      ),
+    ),
+  );
+  const targets = new Map<string, { wallId: string; index: number }>(
+    parsed.walls.flatMap((w) =>
+      (w.doors ?? []).map(
+        (_, index) =>
+          [`${w.id}_door_${index}`, { wallId: w.id, index }] as const,
+      ),
+    ),
+  );
+  const finishMeshes: {
+    mesh: THREE.Mesh;
+    target: MaterialTarget;
+    fallback: string;
+    panel: boolean;
+  }[] = [];
   const materials = {
     entrance: new THREE.MeshStandardMaterial({
       color: color("--door-entrance"),
@@ -53,9 +81,14 @@ export function addDoorModels(
     d: number,
     material: THREE.Material,
   ) => {
+    const key = JSON.stringify([w, h, d]);
+    let geometry = geometries.get(key);
+    if (!geometry) {
+      geometry = physicalBox([w, h, d]);
+      geometries.set(key, geometry);
+    }
     const m = new THREE.Mesh(geometry, material);
     m.position.set(x, y, z);
-    m.scale.set(w, h, d);
     group.add(m);
     return m;
   };
@@ -66,9 +99,24 @@ export function addDoorModels(
     root.userData.doorId = model.id;
     scene.add(root);
     const { width: w, height: h, frame: t, depth } = model;
-    box(root, t / 2, (h - t) / 2, 0, t, h - t, depth, materials.trim);
-    box(root, w - t / 2, (h - t) / 2, 0, t, h - t, depth, materials.trim);
-    box(root, w / 2, h - t / 2, 0, w, t, depth, materials.trim);
+    const binding = bindings.get(model.id);
+    const trim =
+      library?.get(
+        binding?.frame ?? parsed.materials?.doorFrame,
+        "--door-trim",
+      ) ?? materials.trim;
+    const leafMaterial =
+      library?.get(
+        binding?.leaf ?? parsed.materials?.doorLeaf,
+        model.type === "entrance" ? "--door-entrance" : "--door-interior",
+      ) ?? materials[model.type === "entrance" ? "entrance" : "interior"];
+    const panelMaterial =
+      binding?.leaf || parsed.materials?.doorLeaf
+        ? leafMaterial
+        : materials.trim;
+    box(root, t / 2, (h - t) / 2, 0, t, h - t, depth, trim);
+    box(root, w - t / 2, (h - t) / 2, 0, t, h - t, depth, trim);
+    box(root, w / 2, h - t / 2, 0, w, t, depth, trim);
     const leaves = doorLeaves(model);
     const pivots = leaves.map((leaf) => {
       const pivot = new THREE.Group();
@@ -80,7 +128,7 @@ export function addDoorModels(
       const sign = leaf.hinge === "start" ? 1 : -1,
         length = leaf.width - 2 * t,
         center = (sign * length) / 2,
-        mat = materials[model.type === "entrance" ? "entrance" : "interior"];
+        mat = leafMaterial;
       box(pivot, center, (h - t) / 2, 0, length, h - t, depth, mat);
       for (const side of [-1, 1]) {
         if (model.type !== "entrance")
@@ -93,8 +141,8 @@ export function addDoorModels(
               length * 0.7,
               h * 0.28,
               0.008,
-              materials.trim,
-            );
+              panelMaterial,
+            ).userData.doorPanel = true;
         else
           box(
             pivot,
@@ -142,6 +190,35 @@ export function addDoorModels(
       }
       return pivot;
     });
+    const owner = targets.get(model.id)!;
+    const frameTarget: MaterialTarget = {
+      kind: "door",
+      ...owner,
+      slot: "frame",
+    };
+    const leafTarget: MaterialTarget = { kind: "door", ...owner, slot: "leaf" };
+    for (const child of root.children)
+      if (child instanceof THREE.Mesh) {
+        child.userData.materialTarget = frameTarget;
+        finishMeshes.push({
+          mesh: child,
+          target: frameTarget,
+          fallback: "--door-trim",
+          panel: false,
+        });
+      }
+    for (const pivot of pivots)
+      for (const child of pivot.children)
+        if (child instanceof THREE.Mesh && child.material !== materials.metal) {
+          child.userData.materialTarget = leafTarget;
+          finishMeshes.push({
+            mesh: child,
+            target: leafTarget,
+            fallback:
+              model.type === "entrance" ? "--door-entrance" : "--door-interior",
+            panel: !!child.userData.doorPanel,
+          });
+        }
     return {
       model,
       root,
@@ -157,6 +234,35 @@ export function addDoorModels(
   return {
     doors,
     frames,
+    update: (next: FloorPlanGeometry) => {
+      if (!library) return;
+      for (const surface of finishMeshes) {
+        const binding = targetMaterial(next, surface.target);
+        surface.mesh.material =
+          surface.panel && !binding.own && !binding.inherited
+            ? materials.trim
+            : library.get(binding.own ?? binding.inherited, surface.fallback);
+      }
+    },
+    snapshot: () =>
+      doors.map((d) => ({ id: d.model.id, angle: d.angle, target: d.target })),
+    restore: (
+      saved: readonly { id: string; angle: number; target: number }[],
+    ) => {
+      const states = new Map(saved.map((s) => [s.id, s]));
+      for (const d of doors) {
+        const state = states.get(d.model.id);
+        if (!state || d.model.type === "entrance") continue;
+        d.angle = state.angle;
+        d.target = state.target;
+        d.pivots.forEach((pivot, i) => {
+          pivot.rotation.y =
+            d.model.type === "double" && d.leaves[i]!.hinge !== d.model.hinge
+              ? -d.angle
+              : d.angle;
+        });
+      }
+    },
     boxes: () => doors.flatMap((d) => doorLeafBoxes(d.model, d.angle)),
     paused: (id: string) => paused.has(id),
     tick: (dt: number, person?: PlanPosition) => {
@@ -199,7 +305,7 @@ export function addDoorModels(
     },
     dispose: () => {
       doors.forEach((d) => scene.remove(d.root));
-      geometry.dispose();
+      geometries.forEach((g) => g.dispose());
       Object.values(materials).forEach((m) => m.dispose());
     },
   };

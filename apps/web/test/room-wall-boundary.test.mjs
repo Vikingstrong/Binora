@@ -26,3 +26,21 @@ test('free contours and wall crossings beyond the correction corridor remain inv
  const outline=followRoomWallEdges(plan,drafts[0],.001);
  assert.throws(()=>parseGeometry({...plan,rooms:[{id:'r',name:'r',type:'other',outline}]}),/стену/);
 });
+
+test('hallway correction assigns each protrusion to its nearest edge without duplicate vertices',()=>{
+ const input=JSON.parse(readFileSync(new URL('./fixtures/room-hallway-draft.json',import.meta.url),'utf8'));
+ const original=parseGeometry(input.plan);
+ const room={id:'hall',name:'Прихожая',type:'hallway',outline:input.draft};
+ assert.throws(()=>parseGeometry({...original,rooms:[...original.rooms,room]}),/стену/);
+ const outline=followRoomWallEdges(original,input.draft,.1);
+ assert.equal(outline.length,14);
+ assert.equal(new Set(outline.map(p=>`${p.x},${p.z}`)).size,outline.length);
+ const editor=new GeometryEditor(original);
+ const saved=editor.execute([{type:'setRooms',rooms:[...original.rooms,{...room,outline}]}]);
+ assert.deepEqual(saved.rooms.slice(0,-1),original.rooms);
+ assert.equal(saved.rooms.at(-1).review,undefined);
+ assert.deepEqual(parseGeometry(JSON.parse(editor.exportJSON())),saved);
+ assert.deepEqual(editor.undo(),original);assert.deepEqual(editor.redo(),saved);
+ const reversed=followRoomWallEdges(original,[...input.draft].reverse(),.1);
+ assert.doesNotThrow(()=>parseGeometry({...original,rooms:[...original.rooms,{...room,outline:reversed}]}));
+});

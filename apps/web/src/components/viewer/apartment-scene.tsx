@@ -5,23 +5,32 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import { useTheme } from "next-themes";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
-  generateWallJunctions,
   generateFloorOutline,
+  generateWallJunctions,
   generateWallSegments,
   generateWindowParts,
   generateWallBoxes,
   type FloorPlanGeometry,
 } from "@binora/geometry";
 import {
-  floorSurface,
-  junctionSurface,
-} from "@/components/geometry/floor-surface";
+  createSurfaceLibrary,
+  surfaceGeometryKey,
+  pruneSurfaceLibrary,
+} from "@/components/geometry/surface-materials";
+import { useSceneMaterials } from "@/components/geometry/use-scene-materials";
+import {
+  bindMaterialPicking,
+  type MaterialInteraction,
+} from "@/components/geometry/material-picking";
+import { addMaterialSurfaces } from "@/components/geometry/material-meshes";
 import { Button } from "@/components/ui/button";
+import { bindOverviewMovement } from "./overview-movement";
 import { findWalkStart, moveAlongPlan, viewForward } from "./movement";
 import {
   addDoorModels,
@@ -43,8 +52,32 @@ function subscribeTouch(callback: () => void) {
 }
 const getTouch = () => window.matchMedia(touchQuery).matches;
 const serverTouch = () => false;
-export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
+export function ApartmentScene({
+  geometry,
+  materialInteraction,
+  materialPanel,
+  materialToolbar,
+}: {
+  geometry: FloorPlanGeometry;
+  materialInteraction?: MaterialInteraction;
+  materialPanel?: ReactNode;
+  materialToolbar?: ReactNode;
+}) {
+  const {
+    geometry: sceneGeometry,
+    liveRef,
+    runtimeRef,
+  } = useSceneMaterials(geometry, materialInteraction);
   const host = useRef<HTMLDivElement>(null);
+  const view = useRef<{
+    key: string;
+    walking: boolean;
+    position: THREE.Vector3;
+    target: THREE.Vector3;
+    yaw: number;
+    pitch: number;
+    doors: { id: string; angle: number; target: number }[];
+  } | null>(null);
   const touchControls = useSyncExternalStore(
     subscribeTouch,
     getTouch,
@@ -81,6 +114,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    const key = surfaceGeometryKey(sceneGeometry);
     const container = host.current;
     if (!container) return;
     let renderer: THREE.WebGLRenderer;
@@ -111,18 +145,18 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     const style = getComputedStyle(container);
     const color = (token: string) =>
       new THREE.Color(style.getPropertyValue(token).trim());
-    const day = geometry.viewer?.lighting !== "night";
+    const day = sceneGeometry.viewer?.lighting !== "night";
     const scene = new THREE.Scene();
     scene.background = color(
       day ? "--viewer-day-background" : "--viewer-night-background",
     );
-    const boxes = generateWallSegments(geometry);
-    const obstacles = [...boxes, ...generateWindowParts(geometry).glass];
-    const junctions = generateWallJunctions(geometry);
-    const walkFloor = generateFloorOutline(geometry) ?? undefined;
+    const boxes = generateWallSegments(sceneGeometry);
+    const obstacles = [...boxes, ...generateWindowParts(sceneGeometry).glass];
+    const walkFloor = generateFloorOutline(sceneGeometry) ?? undefined;
     const bounds = new THREE.Box3();
+    const junctions = generateWallJunctions(sceneGeometry);
     const matrix = new THREE.Matrix4();
-    for (const wall of generateWallBoxes(geometry)) {
+    for (const wall of generateWallBoxes(sceneGeometry)) {
       const box = new THREE.Box3(
         new THREE.Vector3(
           -wall.size[0] / 2,
@@ -134,8 +168,8 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       matrix.makeRotationY(wall.rotationY).setPosition(...wall.position);
       bounds.union(box.applyMatrix4(matrix));
     }
-    if ("floor" in geometry && geometry.floor)
-      for (const p of geometry.floor.outline)
+    if ("floor" in sceneGeometry && sceneGeometry.floor)
+      for (const p of sceneGeometry.floor.outline)
         bounds.expandByPoint(new THREE.Vector3(p.x, 0, p.z));
     const center = bounds.isEmpty()
       ? new THREE.Vector3(0, 1, 0)
@@ -150,42 +184,21 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       Math.max(0.01, span / 10000),
       Math.max(100, span * 20),
     );
-    const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const material = new THREE.MeshStandardMaterial({
-      color: color("--viewer-wall"),
-      roughness: 0.9,
-    });
-    const mesh = new THREE.InstancedMesh(boxGeometry, material, boxes.length);
-    const quaternion = new THREE.Quaternion();
-    boxes.forEach((wall, index) => {
-      quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), wall.rotationY);
-      matrix.compose(
-        new THREE.Vector3(...wall.position),
-        quaternion,
-        new THREE.Vector3(...wall.size),
-      );
-      mesh.setMatrixAt(index, matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    scene.add(mesh);
+    const library = createSurfaceLibrary(
+      color,
+      renderer.capabilities.getMaxAnisotropy(),
+    );
+    const disposeSurfaces = addMaterialSurfaces(scene, sceneGeometry, library);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x607080, day ? 2 : 0.08));
     const light = new THREE.DirectionalLight(0xffffff, day ? 2.5 : 0);
     light.position.copy(center).add(new THREE.Vector3(4, 10, 6));
     scene.add(light);
-    const floorGeometry = floorSurface(geometry);
-    const jointGeometries = junctions.map(junctionSurface);
-    jointGeometries.forEach((g) => scene.add(new THREE.Mesh(g, material)));
-    const disposeWindows = addWindowMeshes(scene, geometry, color);
-    const floorMaterial = new THREE.MeshStandardMaterial({
-      color: color("--viewer-floor"),
-      roughness: 1,
-    });
-    if (floorGeometry) {
-      const surface = new THREE.Mesh(floorGeometry, floorMaterial);
-      surface.rotation.x = -Math.PI / 2;
-      scene.add(surface);
-    }
+    const disposeWindows = addWindowMeshes(
+      scene,
+      sceneGeometry,
+      color,
+      library,
+    );
     const gridSize = Math.max(8, Math.ceil(Math.max(size.x, size.z) + 4));
     const grid = new THREE.GridHelper(
       gridSize,
@@ -195,7 +208,9 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     );
     grid.position.set(center.x, -0.005, center.z);
     scene.add(grid);
-    const doorModels = addDoorModels(scene, geometry, color);
+    const doorModels = addDoorModels(scene, sceneGeometry, color, library);
+    if (view.current?.key === key && view.current.walking === walking)
+      doorModels.restore(view.current.doors);
     const solidObstacles = () => [
       ...obstacles,
       ...doorModels.frames,
@@ -205,9 +220,10 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     let targetDoor: RenderedDoor | null = null,
       lastHint = "";
     const refreshDoor = () => {
-      targetDoor = walking
-        ? pickDoor(scene, camera, doorModels.doors, touchControls, doorRay)
-        : null;
+      targetDoor =
+        walking && !liveRef.current.interaction?.enabled
+          ? pickDoor(scene, camera, doorModels.doors, touchControls, doorRay)
+          : null;
       const hint = targetDoor
           ? {
               id: targetDoor.model.id,
@@ -224,6 +240,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       return targetDoor;
     };
     doorAction.current = () => {
+      if (liveRef.current.interaction?.enabled) return;
       const d = refreshDoor();
       if (!d || d.model.type === "entrance") return;
       d.target = Math.abs(d.target) > 0.1 ? 0 : doorOpenAngle(d.model);
@@ -239,6 +256,42 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     let yaw = 0,
       pitch = 0;
     const draw = () => renderer.render(scene, camera);
+    const stopOverviewMovement = bindOverviewMovement(
+      camera,
+      controls,
+      canvas,
+      draw,
+      () => !walking,
+    );
+    const picker = bindMaterialPicking(
+      scene,
+      camera,
+      canvas,
+      draw,
+      color("--ring"),
+    );
+    runtimeRef.current = {
+      update: (next, interaction) => {
+        picker.clear();
+        disposeSurfaces.update(next);
+        disposeWindows.update(next);
+        doorModels.update(next);
+        if (interaction?.enabled) {
+          if (document.pointerLockElement === canvas)
+            document.exitPointerLock();
+          held.current.clear();
+          sprint.current.clear();
+          stick.current = { x: 0, z: 0 };
+        }
+        picker.set(interaction);
+        pruneSurfaceLibrary(scene, library);
+        draw();
+      },
+    };
+    runtimeRef.current.update(
+      liveRef.current.plan,
+      liveRef.current.interaction,
+    );
     const look = () => {
       const facing = viewForward(yaw);
       camera.lookAt(
@@ -255,13 +308,13 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       if (walking) {
         const start = findWalkStart(
           solidObstacles(),
-          geometry.viewer?.spawn ?? center,
+          sceneGeometry.viewer?.spawn ?? center,
           Math.max(size.x, size.z, 2),
           walkFloor,
           junctions,
         );
         camera.position.set(start.x, 1.65, start.z);
-        yaw = geometry.viewer?.spawn?.yaw ?? 0;
+        yaw = sceneGeometry.viewer?.spawn?.yaw ?? 0;
         pitch = 0;
         look();
       } else {
@@ -320,7 +373,12 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
     let lockDenied = false;
     const requestLock = () => {
       lockDenied = false;
-      if (!walking || touchControls || !canvas.requestPointerLock) {
+      if (
+        liveRef.current.interaction?.enabled ||
+        !walking ||
+        touchControls ||
+        !canvas.requestPointerLock
+      ) {
         setLockHint("Нажмите и тяните сцену для поворота взгляда.");
         return;
       }
@@ -375,6 +433,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       if (
         e.pointerType === "mouse" &&
         !touchControls &&
+        !liveRef.current.interaction?.enabled &&
         typeof canvas.requestPointerLock === "function" &&
         !lockDenied
       ) {
@@ -384,6 +443,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       // Do not use isPrimary: the looking finger may be the second contact.
       if (
         e.pointerType === "touch" &&
+        !liveRef.current.interaction?.enabled &&
         e.clientX <
           canvas.getBoundingClientRect().left + canvas.clientWidth * 0.45
       )
@@ -416,7 +476,14 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       ArrowRight: "right",
     };
     const keyDown = (e: KeyboardEvent) => {
-      if (!walking || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (
+        liveRef.current.interaction?.enabled ||
+        !walking ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey
+      )
+        return;
       if (e.code === "KeyE") {
         e.preventDefault();
         if (!e.repeat) doorAction.current?.();
@@ -494,7 +561,11 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
         Number(held.current.has("right")) -
         Number(held.current.has("left")) +
         stick.current.x;
-      if ((forward || right) && document.visibilityState === "visible") {
+      if (
+        !liveRef.current.interaction?.enabled &&
+        (forward || right) &&
+        document.visibilityState === "visible"
+      ) {
         const norm = Math.max(1, Math.hypot(forward, right)),
           speed = (2 * (sprint.current.size ? 1.5 : 1) * dt) / norm;
         const facing = viewForward(yaw);
@@ -524,13 +595,24 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       frame = requestAnimationFrame(animate);
     };
     reset();
+    if (view.current?.key === key && view.current.walking === walking) {
+      camera.position.copy(view.current.position);
+      controls.target.copy(view.current.target);
+      yaw = view.current.yaw;
+      pitch = view.current.pitch;
+      if (walking) look();
+      else controls.update();
+      draw();
+    }
     resize();
     if (walking) frame = requestAnimationFrame(animate);
     else refreshDoor();
-    // Initial capture is permitted only while the triggering user activation is live.
+    // Initial capture is permitted only while the triggering user activation is liveRef.
     if (walking && !touchControls && navigator.userActivation?.isActive)
       requestLock();
     return () => {
+      runtimeRef.current = null;
+      picker.dispose();
       lockAction.current = null;
       setPointerLocked(false);
       document.removeEventListener("mousemove", lockedMove);
@@ -538,10 +620,20 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       document.removeEventListener("pointerlockerror", lockError);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       action.current = null;
+      view.current = {
+        key,
+        walking,
+        position: camera.position.clone(),
+        target: controls.target.clone(),
+        yaw,
+        pitch,
+        doors: doorModels.snapshot(),
+      };
       clear();
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.removeEventListener("change", draw);
+      stopOverviewMovement();
       controls.dispose();
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
@@ -555,15 +647,11 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       window.removeEventListener("resize", clear);
       document.removeEventListener("visibilitychange", visibility);
       canvas.removeEventListener("webglcontextlost", lost);
-      floorGeometry?.dispose();
-      jointGeometries.forEach((g) => g.dispose());
-      floorMaterial.dispose();
+      disposeSurfaces();
+      library.dispose();
       disposeWindows();
       doorAction.current = null;
       doorModels.dispose();
-      boxGeometry.dispose();
-      material.dispose();
-      mesh.dispose();
       grid.geometry.dispose();
       (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach(
         (m) => m.dispose(),
@@ -571,7 +659,15 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
       renderer.dispose();
       canvas.remove();
     };
-  }, [geometry, resolvedTheme, walking, retry, touchControls]);
+  }, [
+    sceneGeometry,
+    resolvedTheme,
+    walking,
+    retry,
+    touchControls,
+    liveRef,
+    runtimeRef,
+  ]);
   function retryScene() {
     setError("");
     setRetry((v) => v + 1);
@@ -627,7 +723,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
               {label}
             </Button>
           ))}
-        {walking && !touchControls && (
+        {walking && !materialInteraction?.enabled && !touchControls && (
           <Button
             variant="outline"
             disabled={Boolean(error)}
@@ -639,8 +735,9 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
             {pointerLocked ? "Освободить мышь · Esc" : "Захватить мышь · L"}
           </Button>
         )}
+        {materialToolbar}
       </div>
-      {walking && !touchControls && (
+      {walking && !materialInteraction?.enabled && !touchControls && (
         <p role="status" className="text-sm text-muted-foreground">
           {pointerLocked
             ? "Мышь захвачена: движение — WASD, спринт — Shift, освободить — Esc или L."
@@ -653,13 +750,16 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
           ref={host}
           className="h-[60vh] min-h-80 max-h-[700px] w-full group-data-[expanded=true]/viewer:absolute group-data-[expanded=true]/viewer:inset-0 group-data-[expanded=true]/viewer:h-full group-data-[expanded=true]/viewer:min-h-0 group-data-[expanded=true]/viewer:max-h-none"
         />
-        {walking && !touchControls && !error && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-background/70"
-          />
-        )}
-        {walking && doorHint && !error && (
+        {walking &&
+          !materialInteraction?.enabled &&
+          !touchControls &&
+          !error && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-background/70"
+            />
+          )}
+        {walking && !materialInteraction?.enabled && doorHint && !error && (
           <div className="absolute right-4 top-1/2 z-20 max-w-[65%] -translate-y-1/2 space-y-2 rounded-lg border bg-card/95 p-3">
             <p className="text-sm">
               {doorHint.type === "entrance"
@@ -682,34 +782,38 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
             )}
           </div>
         )}
-        {walking && touchControls && !error && (
-          <>
-            <Button
-              aria-pressed={touchSprint}
-              aria-label="Спринт ×1,5"
-              className="absolute bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] left-6 z-10 touch-none select-none"
-              variant={touchSprint ? "default" : "outline"}
-              onClick={() => {
-                const enabled = !touchSprint;
-                if (enabled) sprint.current.add("touch");
-                else sprint.current.delete("touch");
-                setTouchSprint(enabled);
-              }}
-            >
-              Спринт ×1,5 {touchSprint ? "вкл." : ""}
-            </Button>
-            <TouchJoystick
-              key={`${resolvedTheme}-${retry}-${joystickReset}`}
-              onChange={updateStick}
-            />
-            <p
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground"
-            >
-              Правая часть — поворот взгляда
-            </p>
-          </>
-        )}
+        {walking &&
+          !materialInteraction?.enabled &&
+          touchControls &&
+          !error && (
+            <>
+              <Button
+                aria-pressed={touchSprint}
+                aria-label="Спринт ×1,5"
+                className="absolute bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] left-6 z-10 touch-none select-none"
+                variant={touchSprint ? "default" : "outline"}
+                onClick={() => {
+                  const enabled = !touchSprint;
+                  if (enabled) sprint.current.add("touch");
+                  else sprint.current.delete("touch");
+                  setTouchSprint(enabled);
+                }}
+              >
+                Спринт ×1,5 {touchSprint ? "вкл." : ""}
+              </Button>
+              <TouchJoystick
+                key={`${resolvedTheme}-${retry}-${joystickReset}`}
+                onChange={updateStick}
+              />
+              <p
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground"
+              >
+                Правая часть — поворот взгляда
+              </p>
+            </>
+          )}
+        {materialPanel}
         {error && (
           <div
             role="alert"
@@ -720,7 +824,7 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
           </div>
         )}
       </div>
-      {walking && touchControls && (
+      {walking && !materialInteraction?.enabled && touchControls && (
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer text-sm">
             Кнопки движения — альтернатива джойстику
@@ -767,14 +871,18 @@ export function ApartmentScene({ geometry }: { geometry: FloorPlanGeometry }) {
         </details>
       )}
       <p className="text-sm text-muted-foreground">
-        {walking
-          ? "На телефоне: левый джойстик — движение, перетаскивание правой части — взгляд. Оба пальца работают одновременно. На ПК: WASD или стрелки, мышь — взгляд, Shift — спринт ×1,5, Esc/L — освобождение курсора. На телефоне кнопка «Спринт ×1,5» включает и выключает ускорение. Высота взгляда 1,65 м. Камера не проходит сквозь стены."
-          : "Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Управление также доступно кнопками."}
+        {materialInteraction?.enabled
+          ? "Режим отделки: выбирайте поверхности нажатием, меняйте ракурс перетаскиванием. В осмотре WASD перемещает камеру после нажатия на 3D. «Завершить отделку» возвращает управление просмотром."
+          : walking
+            ? "На телефоне: левый джойстик — движение, перетаскивание правой части — взгляд. Оба пальца работают одновременно. На ПК: WASD или стрелки, мышь — взгляд, Shift — спринт ×1,5, Esc/L — освобождение курсора. На телефоне кнопка «Спринт ×1,5» включает и выключает ускорение. Высота взгляда 1,65 м. Камера не проходит сквозь стены."
+            : "Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Нажмите на 3D и используйте WASD для перемещения камеры по горизонтали. Управление также доступно кнопками."}
       </p>
-      <p className="text-sm text-muted-foreground">
-        Двери открываются на E при наведении вблизи; на телефоне — кнопкой
-        справа. Прогулка ограничена контуром пола.
-      </p>
+      {!materialInteraction?.enabled && (
+        <p className="text-sm text-muted-foreground">
+          Двери открываются на E при наведении вблизи; на телефоне — кнопкой
+          справа. Прогулка ограничена контуром пола.
+        </p>
+      )}
     </ViewerFrame>
   );
 }

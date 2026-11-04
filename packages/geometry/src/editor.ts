@@ -1,4 +1,4 @@
-import { parseGeometry, MIN_WALL_LENGTH } from "./index.ts";
+import { parseGeometry, MIN_WALL_LENGTH, reconcileRooms } from "./index.ts";
 import type {
   FloorPlanGeometry,
   PlanPoint,
@@ -10,6 +10,13 @@ import type {
 
 type Position = Pick<PlanPoint, "x" | "z">;
 export type EditorCommand =
+  | { type: "setRooms"; rooms: FloorPlanGeometry["rooms"] | null }
+  | { type: "setMaterials"; materials: FloorPlanGeometry["materials"] | null }
+  | {
+      type: "setWallMaterials";
+      id: string;
+      materials: PlanWall["materials"] | null;
+    }
   | { type: "setFloor"; floor: FloorPlanGeometry["floor"] | null }
   | { type: "mergePoints"; source: string; target: string }
   | { type: "setViewer"; viewer: ViewerSettings }
@@ -54,6 +61,32 @@ export function applyCommands(
   let plan = parseGeometry(input);
   for (const command of commands) {
     switch (command.type) {
+      case "setRooms": {
+        const { rooms: _rooms, ...rest } = plan;
+        void _rooms;
+        plan = command.rooms ? { ...rest, rooms: command.rooms } : rest;
+        break;
+      }
+      case "setMaterials": {
+        const { materials: _materials, ...rest } = plan;
+        void _materials;
+        plan = command.materials
+          ? { ...rest, materials: command.materials }
+          : rest;
+        break;
+      }
+      case "setWallMaterials": {
+        const { materials: _materials, ...rest } = wallById(plan, command.id);
+        void _materials;
+        const wall = command.materials
+          ? { ...rest, materials: command.materials }
+          : rest;
+        plan = {
+          ...plan,
+          walls: plan.walls.map((w) => (w.id === command.id ? wall : w)),
+        };
+        break;
+      }
       case "setFloor": {
         const { floor: _floor, ...rest } = plan;
         void _floor;
@@ -192,6 +225,26 @@ export function applyCommands(
         );
       }
     }
+  }
+  if (
+    plan.rooms?.length &&
+    commands.some((c) =>
+      [
+        "movePoint",
+        "mergePoints",
+        "removeWall",
+        "addWall",
+        "setWallLength",
+        "setWallDimensions",
+        "setDefaults",
+        "setFloor",
+        "setDoors",
+        "setWindows",
+      ].includes(c.type),
+    )
+  ) {
+    const core = parseGeometry({ ...plan, rooms: undefined });
+    plan = reconcileRooms({ ...core, rooms: plan.rooms });
   }
   return parseGeometry(plan);
 }

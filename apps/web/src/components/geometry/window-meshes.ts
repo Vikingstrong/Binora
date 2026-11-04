@@ -1,9 +1,20 @@
 import * as THREE from "three";
-import { generateWindowParts } from "@binora/geometry";
+import {
+  generateWindowParts,
+  parseGeometry,
+  type FloorPlanGeometry,
+} from "@binora/geometry";
+import { surfaceBatches } from "./surface-batches.ts";
+import {
+  physicalBox,
+  createSurfaceLibrary,
+  type SurfaceLibrary,
+} from "./surface-materials.ts";
 export function addWindowMeshes(
   scene: THREE.Scene,
   plan: unknown,
   color: (token: string) => THREE.Color,
+  library?: SurfaceLibrary,
 ) {
   const { frames, glass } = generateWindowParts(plan),
     geometry = new THREE.BoxGeometry(1, 1, 1);
@@ -34,14 +45,47 @@ export function addWindowMeshes(
     scene.add(mesh);
     return mesh;
   };
-  const meshes = [create(frames, frameMaterial), create(glass, glassMaterial)];
-  return () => {
-    meshes.forEach((m) => {
-      scene.remove(m);
-      m.dispose();
-    });
-    geometry.dispose();
-    frameMaterial.dispose();
-    glassMaterial.dispose();
-  };
+  const parsed = parseGeometry(plan);
+  const ownedLibrary = library ?? createSurfaceLibrary(color);
+  const batches = surfaceBatches(scene, ownedLibrary);
+  const targets = new Map(
+    parsed.walls.flatMap((w) =>
+      (w.windows ?? []).map(
+        (_, index) =>
+          [
+            `${w.id}_window_${index}`,
+            { kind: "window" as const, wallId: w.id, index },
+          ] as const,
+      ),
+    ),
+  );
+  for (const part of frames) {
+    const key = part.id.replace(/_(bottom|top|left|right|mullion_\d+)$/, "");
+    const g = physicalBox(part.size);
+    g.rotateY(part.rotationY);
+    g.translate(...part.position);
+    const flat = g.toNonIndexed();
+    g.dispose();
+    batches.add(
+      flat,
+      targets.get(key as `${string}_window_${number}`)!,
+      "--window-frame",
+    );
+  }
+  batches.update(parsed);
+  const meshes = [create(glass, glassMaterial)];
+  return Object.assign(
+    () => {
+      meshes.forEach((m) => {
+        scene.remove(m);
+        m.dispose();
+      });
+      batches.dispose();
+      if (!library) ownedLibrary.dispose();
+      geometry.dispose();
+      frameMaterial.dispose();
+      glassMaterial.dispose();
+    },
+    { update: (next: FloorPlanGeometry) => batches.update(next) },
+  );
 }

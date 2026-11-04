@@ -1,20 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import {
   generateFloorRectangle,
-  generateWallJunctions,
   generateWallBoxes,
-  generateWallSegments,
   type FloorPlanGeometry,
 } from "@binora/geometry";
-import { floorSurface, junctionSurface } from "./floor-surface";
+import {
+  createSurfaceLibrary,
+  surfaceGeometryKey,
+  pruneSurfaceLibrary,
+} from "./surface-materials";
+import { useSceneMaterials } from "./use-scene-materials";
+import {
+  bindMaterialPicking,
+  type MaterialInteraction,
+} from "./material-picking";
+import { addMaterialSurfaces } from "./material-meshes";
 import plan from "@binora/geometry/examples/room.json";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { addDoorModels } from "./door-models";
 import { addWindowMeshes } from "@/components/geometry/window-meshes";
+import { bindOverviewMovement } from "@/components/viewer/overview-movement";
 import { ViewerFrame } from "@/components/viewer/viewer-frame";
 import { Button } from "@/components/ui/button";
 
@@ -23,17 +32,34 @@ type Action = "reset" | "top" | "left" | "right" | "in" | "out";
 
 export function WallPreview({
   geometry = plan,
+  materialInteraction,
+  materialPanel,
+  materialToolbar,
 }: {
   geometry?: FloorPlanGeometry | typeof plan;
+  materialInteraction?: MaterialInteraction;
+  materialPanel?: ReactNode;
+  materialToolbar?: ReactNode;
 }) {
+  const {
+    geometry: sceneGeometry,
+    liveRef,
+    runtimeRef,
+  } = useSceneMaterials(geometry as FloorPlanGeometry, materialInteraction);
   const floor = useMemo(() => generateFloorRectangle(geometry), [geometry]);
   const host = useRef<HTMLDivElement>(null);
+  const view = useRef<{
+    key: string;
+    position: THREE.Vector3;
+    target: THREE.Vector3;
+  } | null>(null);
   const command = useRef<((action: Action) => void) | null>(null);
   const { resolvedTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    const key = surfaceGeometryKey(sceneGeometry);
     const container = host.current;
     if (!container) return;
     let renderer: THREE.WebGLRenderer;
@@ -54,16 +80,22 @@ export function WallPreview({
       new THREE.Color(styles.getPropertyValue(token).trim());
     const scene = new THREE.Scene();
     const day =
-      !("viewer" in geometry) || geometry.viewer?.lighting !== "night";
+      !("viewer" in sceneGeometry) ||
+      sceneGeometry.viewer?.lighting !== "night";
     scene.background = color(
       day ? "--viewer-day-background" : "--viewer-night-background",
     );
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     container.appendChild(renderer.domElement);
     renderer.domElement.style.touchAction = "none";
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute(
+      "aria-label",
+      "3D-планировка. В режиме материалов: нажмите поверхность или Enter для выбора в центре; Escape снимает выделение.",
+    );
     const controls = new OrbitControls(camera, renderer.domElement);
-    const boxes = generateWallBoxes(geometry);
+    const boxes = generateWallBoxes(sceneGeometry);
     const bounds = new THREE.Box3();
     for (const wall of boxes) {
       const box = new THREE.Box3(
@@ -78,8 +110,8 @@ export function WallPreview({
       matrix.setPosition(...wall.position);
       bounds.union(box.applyMatrix4(matrix));
     }
-    if ("floor" in geometry && geometry.floor)
-      for (const p of geometry.floor.outline)
+    if ("floor" in sceneGeometry && sceneGeometry.floor)
+      for (const p of sceneGeometry.floor.outline)
         bounds.expandByPoint(new THREE.Vector3(p.x, 0, p.z));
     const center = bounds.isEmpty()
       ? new THREE.Vector3(0, 1, 0)
@@ -95,41 +127,31 @@ export function WallPreview({
     controls.maxPolarAngle = Math.PI / 2;
     controls.enableDamping = false;
     const render = () => renderer.render(scene, camera);
+    const stopOverviewMovement = bindOverviewMovement(
+      camera,
+      controls,
+      renderer.domElement,
+      render,
+    );
+    const focusCanvas = () =>
+      renderer.domElement.focus({ preventScroll: true });
+    renderer.domElement.addEventListener("pointerdown", focusCanvas);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x607080, day ? 2 : 0.08));
     const light = new THREE.DirectionalLight(0xffffff, day ? 3 : 0);
     light.position.set(4, 8, 6);
     scene.add(light);
-    const material = new THREE.MeshStandardMaterial({
-      color: color("--viewer-wall"),
-      roughness: 0.85,
-    });
-    const geometries: THREE.BufferGeometry[] = [];
-    for (const wall of generateWallSegments(geometry)) {
-      const geometry = new THREE.BoxGeometry(...wall.size);
-      geometries.push(geometry);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(...wall.position);
-      mesh.rotation.y = wall.rotationY;
-      scene.add(mesh);
-    }
-    for (const j of generateWallJunctions(geometry)) {
-      const g = junctionSurface(j);
-      geometries.push(g);
-      scene.add(new THREE.Mesh(g, material));
-    }
-    const doorModels = addDoorModels(scene, geometry, color);
-    const disposeWindows = addWindowMeshes(scene, geometry, color);
-    const floorMaterial = new THREE.MeshStandardMaterial({
-      color: color("--viewer-floor"),
-      roughness: 1,
-    });
-    const floorGeometry = floorSurface(geometry);
-    if (floorGeometry) {
-      geometries.push(floorGeometry);
-      const surface = new THREE.Mesh(floorGeometry, floorMaterial);
-      surface.rotation.x = -Math.PI / 2;
-      scene.add(surface);
-    }
+    const library = createSurfaceLibrary(
+      color,
+      renderer.capabilities.getMaxAnisotropy(),
+    );
+    const disposeSurfaces = addMaterialSurfaces(scene, sceneGeometry, library);
+    const doorModels = addDoorModels(scene, sceneGeometry, color, library);
+    const disposeWindows = addWindowMeshes(
+      scene,
+      sceneGeometry,
+      color,
+      library,
+    );
     const grid = new THREE.GridHelper(
       Math.max(12, Math.ceil(span * 2)),
       Math.min(100, Math.max(12, Math.ceil(span * 2))),
@@ -138,6 +160,28 @@ export function WallPreview({
     );
     grid.position.set(center.x, -0.01, center.z);
     scene.add(grid);
+    const picker = bindMaterialPicking(
+      scene,
+      camera,
+      renderer.domElement,
+      render,
+      color("--ring"),
+    );
+    runtimeRef.current = {
+      update: (next, interaction) => {
+        picker.clear();
+        disposeSurfaces.update(next);
+        disposeWindows.update(next);
+        doorModels.update(next);
+        picker.set(interaction);
+        pruneSurfaceLibrary(scene, library);
+        render();
+      },
+    };
+    runtimeRef.current.update(
+      liveRef.current.plan,
+      liveRef.current.interaction,
+    );
     const act = (action: Action) => {
       if (action === "reset" || action === "top") {
         controls.target.copy(center);
@@ -188,16 +232,29 @@ export function WallPreview({
     };
     renderer.domElement.addEventListener("webglcontextlost", lost);
     act("reset");
+    if (view.current?.key === key) {
+      camera.position.copy(view.current.position);
+      controls.target.copy(view.current.target);
+      controls.update();
+    }
     resize();
     return () => {
+      view.current = {
+        key,
+        position: camera.position.clone(),
+        target: controls.target.clone(),
+      };
+      runtimeRef.current = null;
+      picker.dispose();
       command.current = null;
       observer.disconnect();
       renderer.domElement.removeEventListener("webglcontextlost", lost);
       controls.removeEventListener("change", render);
+      stopOverviewMovement();
+      renderer.domElement.removeEventListener("pointerdown", focusCanvas);
       controls.dispose();
-      geometries.forEach((geometry) => geometry.dispose());
-      material.dispose();
-      floorMaterial.dispose();
+      disposeSurfaces();
+      library.dispose();
       disposeWindows();
       doorModels.dispose();
       grid.geometry.dispose();
@@ -208,7 +265,7 @@ export function WallPreview({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [resolvedTheme, attempt, geometry, floor]);
+  }, [resolvedTheme, attempt, sceneGeometry, liveRef, runtimeRef]);
 
   return (
     <ViewerFrame onDisplayChange={keepScene}>
@@ -237,6 +294,7 @@ export function WallPreview({
               {label}
             </Button>
           ))}
+          {materialToolbar}
         </div>
         {floor && (
           <p className="text-sm text-muted-foreground">
@@ -254,6 +312,7 @@ export function WallPreview({
             role="img"
             aria-label="3D-модель стен и пола текущей планировки"
           />
+          {materialPanel}
           {error && (
             <div
               className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-6 text-center"
@@ -274,7 +333,8 @@ export function WallPreview({
         <p className="text-sm text-muted-foreground">
           Перетаскивайте одним пальцем или мышью для вращения; двумя пальцами
           или колёсиком — для масштаба. Кнопки доступны с клавиатуры. Сетка
-          помогает оценить масштаб сцены.
+          помогает оценить масштаб сцены. Нажмите на 3D и используйте WASD для
+          перемещения камеры по горизонтали.
         </p>
       </div>
     </ViewerFrame>

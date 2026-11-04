@@ -19,7 +19,7 @@ import {
   imageMetresPerPixel,
   type EditorCommand,
 } from "@binora/geometry/editor";
-import { planScaleCommands } from "./plan-scale";
+import { calibrationMarkers, planScaleCommands } from "./plan-scale";
 import { LengthUnitProvider, useLengthUnit } from "./length-unit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,7 @@ import {
 import { ApartmentScene } from "@/components/viewer/apartment-scene";
 import { usePlanNavigation } from "./use-plan-navigation";
 import { useDoorTool } from "./door-tool";
+import { useRoomsTool } from "./use-rooms-tool";
 import { useFloorTool } from "./use-floor-tool";
 import { WindowFields } from "./window-fields";
 import { DoorFields } from "./door-fields";
@@ -38,9 +39,14 @@ import { pointDeletion } from "./delete-point";
 import { saveEditor } from "./save-editor";
 import { ViewerFrame } from "@/components/viewer/viewer-frame";
 import { WallPreview } from "./wall-preview";
+import { surfaceGeometryKey } from "./surface-materials";
+import { MaterialInspector } from "./material-inspector";
+import type { MaterialTarget } from "./material-target";
+import { MaterialPanel, type MaterialPreview } from "./material-panel";
 
 type XY = { x: number; z: number };
 type Tool =
+  | "room"
   | "floor"
   | "draw"
   | "select"
@@ -168,6 +174,17 @@ function EditorContent({
   const [view, setView] = useState(initialView);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [materialEditing, setMaterialEditing] = useState(false);
+  const [pickedSurface, setPickedSurface] = useState<{
+    key: string;
+    target: MaterialTarget;
+  } | null>(null);
+  const structureKey = surfaceGeometryKey(geometry);
+  const pickedTarget =
+    pickedSurface?.key === structureKey ? pickedSurface.target : null;
+  const [materialPreview, setMaterialPreview] = useState<MaterialPreview>(null);
+  const displayGeometry =
+    materialPreview?.source === geometry ? materialPreview.geometry : geometry;
   const [previewMode, setPreviewMode] = useState<"overview" | "walk">(
     "overview",
   );
@@ -177,6 +194,8 @@ function EditorContent({
     doors: true,
     windows: true,
     floor: true,
+    rooms: true,
+    roomLabels: true,
   });
   const drag = useRef<{
     id: string;
@@ -256,6 +275,15 @@ function EditorContent({
     board,
     commit,
   );
+  const roomsTool = useRoomsTool(
+    draft ?? geometry,
+    tool === "room",
+    layers.rooms,
+    layers.roomLabels,
+    view.width,
+    board,
+    (commands) => commit(commands, true),
+  );
   const current = draft ?? geometry;
   const floor = useMemo(() => generateFloorRectangle(geometry), [geometry]);
   const wallSolids = useMemo(
@@ -286,7 +314,8 @@ function EditorContent({
       underlayDrag.current ||
       doorTool.dragging() ||
       windowTool.dragging() ||
-      floorTool.dragging(),
+      floorTool.dragging() ||
+      roomsTool.dragging(),
     ),
   );
   const selectedPoint = current.points.find((point) => point.id === selected);
@@ -380,10 +409,15 @@ function EditorContent({
           underlayDrag.current ||
           doorTool.dragging() ||
           windowTool.dragging() ||
-          floorTool.dragging()
+          floorTool.dragging() ||
+          roomsTool.dragging()
         )
           return;
         event.preventDefault();
+        if (tool === "room") {
+          roomsTool.deleteSelected();
+          return;
+        }
         if (tool === "floor") {
           floorTool.deleteSelected();
           return;
@@ -462,9 +496,20 @@ function EditorContent({
           !underlayDrag.current &&
           !doorTool.dragging() &&
           !windowTool.dragging() &&
-          !floorTool.dragging()
+          !floorTool.dragging() &&
+          !roomsTool.dragging()
         )
           history(event.shiftKey);
+        return;
+      }
+      if (
+        event.key === "Escape" &&
+        tool === "room" &&
+        event.target instanceof Element &&
+        editorScope.current?.contains(event.target) &&
+        !event.target.closest("input,textarea,select")
+      ) {
+        roomsTool.deselect();
         return;
       }
       if (
@@ -478,7 +523,8 @@ function EditorContent({
         !underlayDrag.current &&
         !doorTool.dragging() &&
         !windowTool.dragging() &&
-        !floorTool.dragging()
+        !floorTool.dragging() &&
+        !roomsTool.dragging()
       )
         setSelected(null);
     };
@@ -495,6 +541,7 @@ function EditorContent({
       underlayDrag.current ||
       floorTool.dragging() ||
       floorTool.pending() ||
+      roomsTool.pending() ||
       doorTool.dragging() ||
       windowTool.dragging()
     )
@@ -543,14 +590,25 @@ function EditorContent({
       );
     }
   }
-  function commit(commands: EditorCommand[]) {
+  function commit(commands: EditorCommand[], roomAction = false) {
+    if (roomsTool.pending() && !roomAction) {
+      setError("Сначала сохраните или отмените контур комнаты.");
+      return false;
+    }
     try {
-      checkDisplayBounds(applyCommands(editor.geometry, commands));
+      const before = editor.geometry;
+      const next = applyCommands(before, commands);
+      checkDisplayBounds(next);
+      if (JSON.stringify(before) === JSON.stringify(next)) {
+        setError(null);
+        return true;
+      }
       remember();
       setGeometry(editor.execute(commands));
       doorTool.cancel();
       windowTool.cancel();
       floorTool.cancel();
+      roomsTool.cancel();
       imageRequest.current++;
       setStart(null);
       setDraft(null);
@@ -605,12 +663,12 @@ function EditorContent({
     doorTool.cancel();
     windowTool.cancel();
     floorTool.cancel();
+    roomsTool.cancel();
     setHoverPoint(null);
     setJoinTarget(null);
     setTool(next);
     setStart(null);
     setDraft(null);
-    setCalibration([]);
   }
   function zoom(factor: number) {
     setView((old) => {
@@ -625,6 +683,10 @@ function EditorContent({
     });
   }
   function clickPlan(point: XY) {
+    if (tool === "room") {
+      roomsTool.click(point);
+      return;
+    }
     if (tool === "floor") {
       const snap = snapPosition(geometry, point, {
         tolerance: tolerance(),
@@ -745,6 +807,7 @@ function EditorContent({
     return true;
   }
   function move(event: PointerEvent<SVGSVGElement>) {
+    if (roomsTool.move(event)) return;
     if (floorTool.move(event)) return;
     if ((tool === "draw" || tool === "floor") && !drag.current) {
       const p = position(event);
@@ -801,6 +864,11 @@ function EditorContent({
   }
   function release(event: PointerEvent<SVGSVGElement>) {
     if (!event.isPrimary || event.button !== 0) return;
+    if (roomsTool.release(event)) {
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
     if (floorTool.release(event)) {
       if (event.currentTarget.hasPointerCapture(event.pointerId))
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -928,6 +996,10 @@ function EditorContent({
     }
   }
   function download() {
+    if (roomsTool.pending()) {
+      setError("Сохраните или отмените контур комнаты перед экспортом JSON.");
+      return;
+    }
     const url = URL.createObjectURL(
       new Blob([editor.exportJSON()], { type: "application/json" }),
     );
@@ -938,6 +1010,7 @@ function EditorContent({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function history(redo = false) {
+    if (roomsTool.history(redo)) return;
     const source = redo ? future : past,
       destination = redo ? past : future,
       next = source.current.pop();
@@ -946,6 +1019,7 @@ function EditorContent({
     doorTool.cancel();
     windowTool.cancel();
     floorTool.cancel();
+    roomsTool.cancel();
     setHoverPoint(null);
     setJoinTarget(null);
     imageRequest.current++;
@@ -956,10 +1030,40 @@ function EditorContent({
     setStart(null);
     setDraft(null);
     setSelected(null);
-    setCalibration([]);
+    setCalibration(underlay && next.underlay && underlay.src === next.underlay.src
+      ? calibrationMarkers(calibration.map(p => ({x: (p.x-underlay.x)/underlay.scale, z: (p.z-underlay.z)/underlay.scale})), next.underlay)
+      : []);
     setError(null);
   }
 
+  const surfaceInteraction = {
+    enabled: materialEditing,
+    target: pickedTarget,
+    onPick: (target: MaterialTarget | null) =>
+      setPickedSurface(target ? { key: structureKey, target } : null),
+  };
+  const surfaceInspector = materialEditing && (
+    <MaterialInspector
+      geometry={geometry}
+      target={pickedTarget}
+      onClear={() => setPickedSurface(null)}
+      commit={commit}
+      onPreview={setMaterialPreview}
+    />
+  );
+  const surfaceToolbar = (
+    <Button
+      variant={materialEditing ? "default" : "outline"}
+      aria-pressed={materialEditing}
+      onClick={() => {
+        setMaterialEditing((value) => !value);
+        setPickedSurface(null);
+        setMaterialPreview(null);
+      }}
+    >
+      {materialEditing ? "Завершить отделку" : "Материалы в 3D"}
+    </Button>
+  );
   return (
     <>
       <ViewerFrame label="Редактор планировки" onDisplayChange={keepEditor}>
@@ -991,6 +1095,7 @@ function EditorContent({
                   underlayLoading ||
                   Boolean(draft) ||
                   floorTool.pending() ||
+                  roomsTool.pending() ||
                   Boolean(conflict)
                 }
                 onClick={() => void saveProject()}
@@ -998,8 +1103,8 @@ function EditorContent({
                 {saving ? "Сохраняем…" : "Сохранить на сервере"}
               </Button>
               <p role="status" className="text-sm">
-                {floorTool.pending()
-                  ? "Замкните контур пола перед сохранением."
+                {floorTool.pending() || roomsTool.pending()
+                  ? "Завершите или отмените контур пола/комнаты перед сохранением."
                   : underlayLoading
                     ? "Загрузка подложки…"
                     : dirty
@@ -1032,7 +1137,9 @@ function EditorContent({
                   Скачать мой JSON
                 </Button>
                 <Button
-                  disabled={saving || floorTool.pending()}
+                  disabled={
+                    saving || floorTool.pending() || roomsTool.pending()
+                  }
                   onClick={() => {
                     if (
                       window.confirm(
@@ -1225,6 +1332,17 @@ function EditorContent({
               Оконный проём
             </Button>
             <Button
+              aria-pressed={tool === "room"}
+              variant={tool === "room" ? "default" : "outline"}
+              onClick={() => {
+                changeTool("room");
+                setSelected(null);
+                setLayers((old) => ({ ...old, rooms: true }));
+              }}
+            >
+              Комнаты
+            </Button>
+            <Button
               aria-pressed={tool === "underlay"}
               variant={tool === "underlay" ? "default" : "outline"}
               disabled={!underlay}
@@ -1241,7 +1359,7 @@ function EditorContent({
             </Button>
             <Button
               variant="outline"
-              disabled={!past.current.length}
+              disabled={roomsTool.pending() ? !roomsTool.canUndo : !past.current.length}
               title="Отменить — Ctrl+Z"
               onClick={() => history()}
             >
@@ -1249,7 +1367,7 @@ function EditorContent({
             </Button>
             <Button
               variant="outline"
-              disabled={!future.current.length}
+              disabled={roomsTool.pending() ? !roomsTool.canRedo : !future.current.length}
               title="Повторить — Ctrl+Shift+Z"
               onClick={() => history(true)}
             >
@@ -1445,7 +1563,7 @@ function EditorContent({
                   setGeometry(editor.execute(commands));
                   setUnderlay(next);
                   fit(plan, next);
-                  setCalibration([]);
+                  setCalibration(calibrationMarkers(pixels, next));
                   setError(null);
                 } catch (cause) {
                   setError(
@@ -1457,7 +1575,7 @@ function EditorContent({
               <p className="w-full text-sm">
                 Нажмите на два конца отрезка с известной длиной (
                 {calibration.length}/2). Можно повторно исправить масштаб без
-                удаления стен. Изображение должно быть без перспективных
+                удаления стен. После применения обе точки сохраняются: меняйте известную длину и применяйте масштаб повторно. Изображение должно быть без перспективных
                 искажений. Можно ввести пиксельные координаты вручную. Изменение
                 можно отменить кнопкой «Отменить».
               </p>
@@ -1649,12 +1767,15 @@ function EditorContent({
                 ["doors", "Дверные проёмы"],
                 ["windows", "Оконные проёмы"],
                 ["floor", "Пол"],
+                ["rooms", "Комнаты"],
+                ["roomLabels", "Названия и площади"],
               ] as const
             ).map(([key, label]) => (
               <label key={key} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={layers[key]}
+                  disabled={key === "rooms" && tool === "room"}
                   onChange={(e) =>
                     setLayers((old) => ({ ...old, [key]: e.target.checked }))
                   }
@@ -1663,12 +1784,14 @@ function EditorContent({
               </label>
             ))}
           </fieldset>
-          <p className="text-sm text-muted-foreground">
-            Окна — синие линии и точки; инструмент «Оконный проём» добавляет их
-            на стену. Дверные проёмы обозначены коричневой линией с точками по
-            краям. Нажмите проём для его параметров. Для добавления включите
-            инструмент «Дверной проём» и нажмите на стену.
-          </p>
+          {tool !== "room" && (
+            <p className="text-sm text-muted-foreground">
+              Окна — синие линии и точки; инструмент «Оконный проём» добавляет
+              их на стену. Дверные проёмы обозначены коричневой линией с точками
+              по краям. Нажмите проём для его параметров. Для добавления
+              включите инструмент «Дверной проём» и нажмите на стену.
+            </p>
+          )}
           {(
             [
               { hook: doorTool, kind: "door" },
@@ -1744,17 +1867,23 @@ function EditorContent({
               navigation.key(e);
               if (e.key === "Escape") {
                 e.stopPropagation();
+                if (tool === "room") {
+                  roomsTool.deselect();
+                  return;
+                }
                 if (
                   !drag.current &&
                   !underlayDrag.current &&
                   !doorTool.dragging() &&
                   !windowTool.dragging() &&
-                  !floorTool.dragging()
+                  !floorTool.dragging() &&
+                  !roomsTool.dragging()
                 )
                   setSelected(null);
                 doorTool.cancel();
                 windowTool.cancel();
                 floorTool.cancel();
+                roomsTool.cancel();
                 cancelUnderlay();
                 drag.current = null;
                 setDraft(null);
@@ -1794,6 +1923,7 @@ function EditorContent({
               doorTool.cancel();
               windowTool.cancel();
               floorTool.cancel();
+              roomsTool.cancel();
               cancelUnderlay();
               drag.current = null;
               setDraft(null);
@@ -1804,6 +1934,7 @@ function EditorContent({
               if (doorTool.dragging()) doorTool.cancel();
               if (windowTool.dragging()) windowTool.cancel();
               if (floorTool.dragging()) floorTool.cancel();
+              if (roomsTool.dragging()) roomsTool.cancel();
               cancelUnderlay();
               drag.current = null;
               setDraft(null);
@@ -1821,6 +1952,7 @@ function EditorContent({
               />
             )}
             {tool !== "floor" && floorTool.overlay}
+            {tool !== "room" && roomsTool.overlay}
             {layers.walls &&
               current.walls.map((wall) => {
                 const a = current.points.find(
@@ -1952,6 +2084,7 @@ function EditorContent({
                 />
               ))}
             {tool === "floor" && floorTool.overlay}
+            {tool === "room" && roomsTool.overlay}
             {hoverPoint && current.points.find((p) => p.id === hoverPoint) && (
               <circle
                 cx={current.points.find((p) => p.id === hoverPoint)!.x}
@@ -1977,12 +2110,15 @@ function EditorContent({
                   pointerEvents="none"
                 />
               )}
-            <g pointerEvents={tool === "floor" ? "none" : undefined}>
+            <g
+              pointerEvents={
+                tool === "floor" || tool === "room" ? "none" : undefined
+              }
+            >
               {doorTool.overlay}
               {windowTool.overlay}
             </g>
             {selectedWall &&
-              !!selectedWall.windows?.length &&
               (() => {
                 const a = geometry.points.find(
                     (p) => p.id === selectedWall.startPointId,
@@ -2103,7 +2239,7 @@ function EditorContent({
                 pointerEvents="none"
               />
             )}
-            {calibration.map((point, index) => (
+            {tool === "scale" && calibration.map((point, index) => (
               <circle
                 key={index}
                 cx={point.x}
@@ -2113,7 +2249,7 @@ function EditorContent({
                 pointerEvents="none"
               />
             ))}
-            {calibration.length === 2 && (
+            {tool === "scale" && calibration.length === 2 && (
               <line
                 x1={calibration[0].x}
                 y1={calibration[0].z}
@@ -2125,7 +2261,8 @@ function EditorContent({
               />
             )}
           </svg>
-          {floorTool.properties}
+          {roomsTool.controls}
+          {roomsTool.feedback}
           {error && (
             <p
               role="alert"
@@ -2134,22 +2271,26 @@ function EditorContent({
               {error}
             </p>
           )}
+          {floorTool.properties}
+          {roomsTool.properties}
           <p className="text-sm text-muted-foreground">
-            {tool === "draw"
-              ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку."
-              : tool === "select"
-                ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены."
-                : tool === "underlay"
-                  ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения."
-                  : tool === "spawn"
-                    ? "Нажмите свободное место внутри квартиры, чтобы задать вход клиента."
-                    : tool === "window"
-                      ? "Нажмите на стену для добавления окна; тяните середину или края, подоконник задаётся в панели."
-                      : tool === "door"
-                        ? "Нажмите на линию стены для добавления двери. Тяните проём за середину, ширину — за края. A и Б — концы стены."
-                        : tool === "floor"
-                          ? "Обведите внешний периметр пола и замкните контур. Его вершины можно перемещать и редактировать в панели."
-                          : "Отметьте два конца известного отрезка."}{" "}
+            {tool === "room"
+              ? "Обведите внутренние границы комнаты. Нажмите вершину для точного ввода; Escape снимает выбор точки, сохраняя контур."
+              : tool === "draw"
+                ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку."
+                : tool === "select"
+                  ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены."
+                  : tool === "underlay"
+                    ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения."
+                    : tool === "spawn"
+                      ? "Нажмите свободное место внутри квартиры, чтобы задать вход клиента."
+                      : tool === "window"
+                        ? "Нажмите на стену для добавления окна; тяните середину или края, подоконник задаётся в панели."
+                        : tool === "door"
+                          ? "Нажмите на линию стены для добавления двери. Тяните проём за середину, ширину — за края. A и Б — концы стены."
+                          : tool === "floor"
+                            ? "Обведите внешний периметр пола и замкните контур. Его вершины можно перемещать и редактировать в панели."
+                            : "Отметьте два конца известного отрезка."}{" "}
             Все подписи длин — по средней линии.
           </p>
           {selectedPoint && (
@@ -2286,246 +2427,252 @@ function EditorContent({
               </Button>
             </form>
           )}
-          <details className="rounded-lg border bg-card p-4">
-            <summary className="cursor-pointer font-medium">
-              Общие параметры всех стен
-            </summary>{" "}
-            <form
-              className="space-y-3 rounded-lg border p-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                commit([
-                  {
-                    type: "setDefaults",
-                    height: Number(data.get("height")) / factor,
-                    thickness: Number(data.get("thickness")) / factor,
-                  },
-                ]);
-              }}
-              key={`${geometry.defaults.height}-${geometry.defaults.thickness}`}
-            >
-              <h2 className="font-semibold">Общие параметры</h2>
-              <label className="block text-sm">
-                Высота стен, {unit}
-                <Input
-                  type="number"
-                  name="height"
-                  step="any"
-                  min="0.01"
-                  defaultValue={geometry.defaults.height * factor}
-                  required
-                />
-              </label>
-              <label className="block text-sm">
-                Толщина стен, {unit}
-                <Input
-                  type="number"
-                  name="thickness"
-                  step="any"
-                  min="0.01"
-                  defaultValue={geometry.defaults.thickness * factor}
-                  required
-                />
-              </label>
-              <Button type="submit">Применить параметры</Button>
-            </form>
-          </details>
-          <div className="space-y-4">
-            <div className="space-y-3 rounded-lg border p-4">
-              <h2 className="font-semibold">Выбранная стена</h2>
-              <select
-                className="h-11 w-full rounded-lg border bg-field px-3 text-field-foreground"
-                aria-label="Выбрать стену"
-                value={selectedWall?.id ?? ""}
-                onChange={(e) => {
-                  setSelected(e.target.value || null);
-                  setStart(null);
-                }}
-              >
-                <option value="">Выберите стену</option>
-                {geometry.walls.map((wall, index) => (
-                  <option key={wall.id} value={wall.id}>
-                    Стена {index + 1}
-                  </option>
-                ))}
-              </select>
-              {selectedWall && (
-                <WallFields
-                  key={`${selectedWall.id}-${JSON.stringify(geometry)}`}
-                  geometry={geometry}
-                  wallId={selectedWall.id}
-                  commit={commit}
-                />
-              )}
-              {selectedWall && (
-                <details
-                  className="rounded-lg border p-3"
-                  open={
-                    tool === "door" ||
-                    doorTool.chosen?.wallId === selectedWall.id
-                  }
-                >
-                  <summary className="cursor-pointer font-medium">
-                    Двери · {selectedWall.doors?.length ?? 0}
-                  </summary>
-                  <DoorFields wall={selectedWall} commit={commit} />
-                </details>
-              )}
-              {selectedWall && (
-                <WindowFields
-                  key={selectedWall.id}
-                  initialIndex={
-                    windowTool.chosen?.wallId === selectedWall.id
-                      ? windowTool.chosen.index
-                      : undefined
-                  }
-                  wall={selectedWall}
-                  wallHeight={geometry.defaults.height}
-                  wallThickness={geometry.defaults.thickness}
-                  commit={commit}
-                />
-              )}
-            </div>
-          </div>
-          <details className="rounded-lg border p-4">
-            <summary className="cursor-pointer font-semibold">
-              Точный ввод точек без рисования
-            </summary>
-            <p className="my-3 text-sm text-muted-foreground">
-              Можно создать стену с клавиатуры: добавьте точки, затем соедините
-              их. Координаты вводятся в выбранных единицах.
-            </p>
-            <form
-              className="grid gap-2 sm:grid-cols-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                if (
-                  commit([
-                    {
-                      type: "addPoint",
-                      point: {
-                        id: crypto.randomUUID(),
-                        x: Number(data.get("x")) / factor,
-                        z: Number(data.get("z")) / factor,
-                      },
-                    },
-                  ])
-                )
-                  e.currentTarget.reset();
-              }}
-            >
-              <label className="text-sm">
-                X, {unit}
-                <Input name="x" type="number" step="any" required />
-              </label>
-              <label className="text-sm">
-                Z, {unit}
-                <Input name="z" type="number" step="any" required />
-              </label>
-              <Button type="submit" disabled={!canDraw}>
-                Добавить точку
-              </Button>
-            </form>
-            <form
-              className="mt-3 flex flex-wrap gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                commit([
-                  {
-                    type: "addWall",
-                    wall: {
-                      id: crypto.randomUUID(),
-                      startPointId: String(data.get("from")),
-                      endPointId: String(data.get("to")),
-                    },
-                  },
-                ]);
-              }}
-            >
-              {(["from", "to"] as const).map((name) => (
-                <label key={name} className="text-sm">
-                  {name === "from" ? "Начало" : "Конец"}
-                  <select
-                    name={name}
-                    className="mx-2 h-11 rounded-lg border bg-field text-field-foreground"
-                    required
-                  >
-                    {geometry.points.map((p, i) => (
-                      <option key={p.id} value={p.id}>
-                        Точка {i + 1}: {(p.x * factor).toFixed(1)},{" "}
-                        {(p.z * factor).toFixed(1)} {unit}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <Button
-                type="submit"
-                disabled={!canDraw || geometry.points.length < 2}
-              >
-                Соединить точки
-              </Button>
-            </form>
-            <div className="mt-3 space-y-2">
-              {geometry.points.map((point, index) => (
+          {tool !== "room" && (
+            <>
+              <details className="rounded-lg border bg-card p-4">
+                <summary className="cursor-pointer font-medium">
+                  Общие параметры всех стен
+                </summary>{" "}
                 <form
-                  key={`${point.id}-${point.x}-${point.z}`}
-                  className="flex flex-wrap items-end gap-2"
+                  className="space-y-3 rounded-lg border p-4"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const data = new FormData(e.currentTarget);
                     commit([
                       {
-                        type: "movePoint",
-                        id: point.id,
-                        position: {
+                        type: "setDefaults",
+                        height: Number(data.get("height")) / factor,
+                        thickness: Number(data.get("thickness")) / factor,
+                      },
+                    ]);
+                  }}
+                  key={`${geometry.defaults.height}-${geometry.defaults.thickness}`}
+                >
+                  <h2 className="font-semibold">Общие параметры</h2>
+                  <label className="block text-sm">
+                    Высота стен, {unit}
+                    <Input
+                      type="number"
+                      name="height"
+                      step="any"
+                      min="0.01"
+                      defaultValue={geometry.defaults.height * factor}
+                      required
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    Толщина стен, {unit}
+                    <Input
+                      type="number"
+                      name="thickness"
+                      step="any"
+                      min="0.01"
+                      defaultValue={geometry.defaults.thickness * factor}
+                      required
+                    />
+                  </label>
+                  <Button type="submit">Применить параметры</Button>
+                </form>
+              </details>
+              <div className="space-y-4">
+                <div className="space-y-3 rounded-lg border p-4">
+                  <h2 className="font-semibold">Выбранная стена</h2>
+                  <select
+                    className="h-11 w-full rounded-lg border bg-field px-3 text-field-foreground"
+                    aria-label="Выбрать стену"
+                    value={selectedWall?.id ?? ""}
+                    onChange={(e) => {
+                      setSelected(e.target.value || null);
+                      setStart(null);
+                    }}
+                  >
+                    <option value="">Выберите стену</option>
+                    {geometry.walls.map((wall, index) => (
+                      <option key={wall.id} value={wall.id}>
+                        Стена {index + 1}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedWall && (
+                    <WallFields
+                      key={`${selectedWall.id}-${JSON.stringify(geometry)}`}
+                      geometry={geometry}
+                      wallId={selectedWall.id}
+                      commit={commit}
+                    />
+                  )}
+                  {selectedWall && (
+                    <details
+                      className="rounded-lg border p-3"
+                      open={
+                        tool === "door" ||
+                        doorTool.chosen?.wallId === selectedWall.id
+                      }
+                    >
+                      <summary className="cursor-pointer font-medium">
+                        Двери · {selectedWall.doors?.length ?? 0}
+                      </summary>
+                      <DoorFields wall={selectedWall} commit={commit} />
+                    </details>
+                  )}
+                  {selectedWall && (
+                    <WindowFields
+                      key={selectedWall.id}
+                      initialIndex={
+                        windowTool.chosen?.wallId === selectedWall.id
+                          ? windowTool.chosen.index
+                          : undefined
+                      }
+                      wall={selectedWall}
+                      wallHeight={geometry.defaults.height}
+                      wallThickness={geometry.defaults.thickness}
+                      commit={commit}
+                    />
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+          {tool !== "room" && (
+            <details className="rounded-lg border p-4">
+              <summary className="cursor-pointer font-semibold">
+                Точный ввод точек без рисования
+              </summary>
+              <p className="my-3 text-sm text-muted-foreground">
+                Можно создать стену с клавиатуры: добавьте точки, затем
+                соедините их. Координаты вводятся в выбранных единицах.
+              </p>
+              <form
+                className="grid gap-2 sm:grid-cols-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  if (
+                    commit([
+                      {
+                        type: "addPoint",
+                        point: {
+                          id: crypto.randomUUID(),
                           x: Number(data.get("x")) / factor,
                           z: Number(data.get("z")) / factor,
                         },
                       },
-                    ]);
-                  }}
+                    ])
+                  )
+                    e.currentTarget.reset();
+                }}
+              >
+                <label className="text-sm">
+                  X, {unit}
+                  <Input name="x" type="number" step="any" required />
+                </label>
+                <label className="text-sm">
+                  Z, {unit}
+                  <Input name="z" type="number" step="any" required />
+                </label>
+                <Button type="submit" disabled={!canDraw}>
+                  Добавить точку
+                </Button>
+              </form>
+              <form
+                className="mt-3 flex flex-wrap gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  commit([
+                    {
+                      type: "addWall",
+                      wall: {
+                        id: crypto.randomUUID(),
+                        startPointId: String(data.get("from")),
+                        endPointId: String(data.get("to")),
+                      },
+                    },
+                  ]);
+                }}
+              >
+                {(["from", "to"] as const).map((name) => (
+                  <label key={name} className="text-sm">
+                    {name === "from" ? "Начало" : "Конец"}
+                    <select
+                      name={name}
+                      className="mx-2 h-11 rounded-lg border bg-field text-field-foreground"
+                      required
+                    >
+                      {geometry.points.map((p, i) => (
+                        <option key={p.id} value={p.id}>
+                          Точка {i + 1}: {(p.x * factor).toFixed(1)},{" "}
+                          {(p.z * factor).toFixed(1)} {unit}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <Button
+                  type="submit"
+                  disabled={!canDraw || geometry.points.length < 2}
                 >
-                  <span className="text-sm">Точка {index + 1}</span>
-                  <label className="text-sm">
-                    X, {unit}
-                    <Input
-                      name="x"
-                      className="w-32"
-                      type="number"
-                      step="any"
-                      defaultValue={point.x * factor}
-                      required
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Z, {unit}
-                    <Input
-                      name="z"
-                      className="w-32"
-                      type="number"
-                      step="any"
-                      defaultValue={point.z * factor}
-                      required
-                    />
-                  </label>
-                  <Button type="submit" variant="outline">
-                    Переместить
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => commit(pointDeletion(geometry, point.id))}
+                  Соединить точки
+                </Button>
+              </form>
+              <div className="mt-3 space-y-2">
+                {geometry.points.map((point, index) => (
+                  <form
+                    key={`${point.id}-${point.x}-${point.z}`}
+                    className="flex flex-wrap items-end gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const data = new FormData(e.currentTarget);
+                      commit([
+                        {
+                          type: "movePoint",
+                          id: point.id,
+                          position: {
+                            x: Number(data.get("x")) / factor,
+                            z: Number(data.get("z")) / factor,
+                          },
+                        },
+                      ]);
+                    }}
                   >
-                    Удалить точку {index + 1}
-                  </Button>
-                </form>
-              ))}
-            </div>
-          </details>
+                    <span className="text-sm">Точка {index + 1}</span>
+                    <label className="text-sm">
+                      X, {unit}
+                      <Input
+                        name="x"
+                        className="w-32"
+                        type="number"
+                        step="any"
+                        defaultValue={point.x * factor}
+                        required
+                      />
+                    </label>
+                    <label className="text-sm">
+                      Z, {unit}
+                      <Input
+                        name="z"
+                        className="w-32"
+                        type="number"
+                        step="any"
+                        defaultValue={point.z * factor}
+                        required
+                      />
+                    </label>
+                    <Button type="submit" variant="outline">
+                      Переместить
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => commit(pointDeletion(geometry, point.id))}
+                    >
+                      Удалить точку {index + 1}
+                    </Button>
+                  </form>
+                ))}
+              </div>
+            </details>
+          )}
           {floor && (
             <p className="rounded-lg border bg-muted p-3 text-sm">
               Габариты плана с толщиной стен:{" "}
@@ -2539,6 +2686,19 @@ function EditorContent({
         </div>
       </ViewerFrame>
       <div className="space-y-3">
+        {!materialEditing && (
+          <MaterialPanel
+            geometry={geometry}
+            wallId={selectedWall?.id}
+            commit={commit}
+            onPreview={setMaterialPreview}
+          />
+        )}
+        {materialPreview?.source === geometry && !preview && (
+          <p className="text-sm text-muted-foreground">
+            Откройте «Показать 3D», чтобы увидеть выбранный материал.
+          </p>
+        )}
         <Button variant="outline" onClick={() => setPreview((value) => !value)}>
           {preview ? "Скрыть 3D" : "Показать 3D"}
         </Button>
@@ -2565,9 +2725,19 @@ function EditorContent({
               </Button>
             </div>
             {previewMode === "overview" ? (
-              <WallPreview geometry={geometry} />
+              <WallPreview
+                geometry={displayGeometry}
+                materialInteraction={surfaceInteraction}
+                materialPanel={surfaceInspector}
+                materialToolbar={surfaceToolbar}
+              />
             ) : (
-              <ApartmentScene geometry={geometry} />
+              <ApartmentScene
+                geometry={displayGeometry}
+                materialInteraction={surfaceInteraction}
+                materialPanel={surfaceInspector}
+                materialToolbar={surfaceToolbar}
+              />
             )}
           </section>
         )}

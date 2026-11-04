@@ -34,3 +34,55 @@ test('scale correction transforms a manual floor contour about the image origin'
  const editor=new GeometryEditor(original);const next=editor.execute(planScaleCommands(original,0.1,{x:10,z:5}));
  assert.deepEqual(next.floor.outline,[{x:10,z:5},{x:14,z:5},{x:14,z:7},{x:10,z:7}]);assert.deepEqual(editor.undo(),original);
 });
+
+test('recalibration keeps anchored rooms, doors, windows and floor aligned, with atomic undo/redo', async () => {
+ const {snapRoomVertex, roomArea, parseGeometry} = await import('../../../packages/geometry/src/index.ts');
+ const origin={x:10,z:5};
+ const corners=[{x:10,z:5},{x:16,z:5},{x:16,z:10},{x:10,z:10}];
+ const base={version:1,units:'m',defaults:{height:2.8,thickness:0.2},
+  points:corners.map((p,i)=>({id:`p${i}`,...p})),
+  walls:corners.map((_,i)=>({id:`w${i}`,startPointId:`p${i}`,endPointId:`p${(i+1)%4}`,
+   ...(i===0?{doors:[{offset:1,width:0.9,height:2.1}],windows:[{offset:3,width:1.2,height:1.4,sill:0.9}]}:{})})),
+  floor:{outline:[{x:9.9,z:4.9},{x:16.1,z:4.9},{x:16.1,z:10.1},{x:9.9,z:10.1}]}};
+ const input=parseGeometry({...base,rooms:[{id:'room',name:'Спальня',type:'bedroom',
+  outline:corners.map(({x,z})=>snapRoomVertex(base,{x,z},0.2)),
+  material:{id:'oak',width:0.2,height:1.2}}]});
+ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+ for(const ratio of [2,0.5,1.5]) {
+  const editor=new GeometryEditor(input);
+  const result=editor.execute(planScaleCommands(input,ratio,origin));
+  close(result.points[1].x-origin.x,6*ratio);
+  close(result.defaults.thickness,0.2*ratio);
+  close(result.walls[0].doors[0].width,0.9*ratio);
+  close(result.walls[0].doors[0].offset,ratio);
+  close(result.walls[0].windows[0].width,1.2*ratio);
+  close(roomArea(result.rooms[0].outline),27.84*ratio*ratio);
+  assert.equal(result.rooms[0].review,undefined);
+  assert.equal(result.defaults.height,2.8);
+  assert.equal(result.walls[0].doors[0].height,2.1);
+  assert.equal(result.walls[0].windows[0].sill,0.9);
+  assert.deepEqual(result.rooms[0].material,input.rooms[0].material);
+  result.rooms[0].outline.forEach((p,i)=>{
+   close(p.x,origin.x+(input.rooms[0].outline[i].x-origin.x)*ratio);
+   close(p.z,origin.z+(input.rooms[0].outline[i].z-origin.z)*ratio);
+   assert.deepEqual(p.anchors,input.rooms[0].outline[i].anchors);
+  });
+  assert.deepEqual(parseGeometry(JSON.parse(editor.exportJSON())),result);
+  assert.deepEqual(editor.undo(),input);
+  assert.deepEqual(editor.redo(),result);
+ }
+});
+
+test('repeated calibration keeps the same image pixels while world markers and lengths change', async()=>{
+ const {calibrationMarkers}=await import('../src/components/geometry/plan-scale.ts');
+ const pixels=[{x:100,z:200},{x:900,z:200}];
+ const image={x:10,z:5,scale:.01};
+ for(const length of [4,4.5,3.8]) {
+  const next={...image,scale:imageMetresPerPixel(pixels[0],pixels[1],length)};
+  const markers=calibrationMarkers(pixels,next);
+  assert.ok(Math.abs(markers[1].x-markers[0].x-length)<1e-10);
+  const restored=markers.map(p=>({x:(p.x-next.x)/next.scale,z:(p.z-next.z)/next.scale}));
+  restored.forEach((p,i)=>{assert.ok(Math.abs(p.x-pixels[i].x)<1e-9);assert.ok(Math.abs(p.z-pixels[i].z)<1e-9);});
+  assert.deepEqual(calibrationMarkers(restored,image),calibrationMarkers(pixels,image));
+ }
+});

@@ -1,3 +1,13 @@
+import { parseRooms, type PlanRoom } from "./rooms.ts";
+export * from "./rooms.ts";
+import {
+  MATERIAL_CATALOG,
+  type SurfaceMaterial,
+  type PlanMaterials,
+  type WallMaterials,
+  type DoorMaterials,
+} from "./materials.ts";
+export * from "./materials.ts";
 import { validOutline, convexHull, type XZ } from "./polygon.ts";
 export { pointInOutline, validOutline } from "./polygon.ts";
 /** Geometry v1: metres, Y up, wall segments follow their centre lines. */
@@ -12,11 +22,13 @@ export interface OpeningDimensions {
   readonly height: number;
 }
 export interface DoorOpening extends OpeningDimensions {
+  readonly materials?: DoorMaterials;
   readonly type?: "passage" | "interior" | "entrance" | "double";
   readonly hinge?: "start" | "end";
   readonly swing?: "sideA" | "sideB";
 }
 export interface WindowOpening extends OpeningDimensions {
+  readonly material?: SurfaceMaterial;
   readonly sill: number;
   readonly type?: "standard" | "panoramic";
   readonly frameWidth?: number;
@@ -33,6 +45,7 @@ export interface ViewerSettings {
   };
 }
 export interface PlanWall {
+  readonly materials?: WallMaterials;
   readonly id: string;
   readonly startPointId: string;
   readonly endPointId: string;
@@ -42,6 +55,8 @@ export interface PlanWall {
   readonly thickness?: number;
 }
 export interface FloorPlanGeometry {
+  readonly rooms?: readonly PlanRoom[];
+  readonly materials?: PlanMaterials;
   readonly version: 1;
   readonly units: "m";
   readonly defaults: { readonly height: number; readonly thickness: number };
@@ -51,6 +66,7 @@ export interface FloorPlanGeometry {
   readonly floor?: { readonly outline: readonly XZ[] };
 }
 export interface WallBox {
+  readonly wallId?: string;
   readonly id: string;
   /** BoxGeometry args: local X length, Y height, Z thickness. */
   readonly size: readonly [number, number, number];
@@ -111,6 +127,45 @@ function unique(seen: Set<string>, value: string, path: string) {
   seen.add(value);
 }
 
+function parseSurfaceMaterial(value: unknown, path: string): SurfaceMaterial {
+  const m = object(value, path, ["id", "width", "height", "rotation"]);
+  if (!MATERIAL_CATALOG.some((entry) => entry.id === m.id))
+    fail(`${path}.id`, "неизвестный материал");
+  const result: {
+    id: SurfaceMaterial["id"];
+    width?: number;
+    height?: number;
+    rotation?: number;
+  } = { id: m.id as SurfaceMaterial["id"] };
+  for (const key of ["width", "height"] as const) {
+    if (m[key] !== undefined) {
+      const n = number(m[key], `${path}.${key}`, true);
+      if (n < 0.01 || n > 100)
+        fail(`${path}.${key}`, "размер повтора от 0.01 до 100 м");
+      result[key] = n;
+    }
+  }
+  if (m.rotation !== undefined) {
+    const n = number(m.rotation, `${path}.rotation`);
+    if (![0, 90, 180, 270].includes(n))
+      fail(`${path}.rotation`, "ожидается 0, 90, 180 или 270 градусов");
+    result.rotation = n;
+  }
+  return result;
+}
+function parseMaterials<K extends string>(
+  value: unknown,
+  path: string,
+  keys: readonly K[],
+): Partial<Record<K, SurfaceMaterial>> {
+  const m = object(value, path, keys);
+  const result: Partial<Record<K, SurfaceMaterial>> = {};
+  for (const key of keys)
+    if (m[key] !== undefined)
+      result[key] = parseSurfaceMaterial(m[key], `${path}.${key}`);
+  return result;
+}
+
 /** Strict validation and a fresh copy; the caller's object is never mutated. */
 export function parseGeometry(input: unknown): FloorPlanGeometry {
   const root = object(input, "$", [
@@ -121,6 +176,8 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
     "walls",
     "viewer",
     "floor",
+    "rooms",
+    "materials",
   ]);
   if (root.version !== 1) fail("$.version", "поддерживается только версия 1");
   if (root.units !== "m") fail("$.units", "поддерживаются только метры (m)");
@@ -154,6 +211,7 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
       "thickness",
       "doors",
       "windows",
+      "materials",
     ]);
     const wallId = id(wall.id, `${path}.id`);
     unique(wallIds, wallId, `${path}.id`);
@@ -183,6 +241,7 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
                   "type",
                   "hinge",
                   "swing",
+                  "materials",
                 ]);
               if (
                 d.type !== undefined &&
@@ -223,6 +282,14 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
                 offset,
                 width,
                 height: doorHeight,
+                ...(d.materials === undefined
+                  ? {}
+                  : {
+                      materials: parseMaterials(d.materials, `${p}.materials`, [
+                        "leaf",
+                        "frame",
+                      ]),
+                    }),
                 ...(d.type === undefined ? {} : { type: d.type }),
                 ...(d.hinge === undefined ? {} : { hinge: d.hinge }),
                 ...(d.swing === undefined ? {} : { swing: d.swing }),
@@ -254,6 +321,7 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
                   "frameDepth",
                   "framePosition",
                   "panels",
+                  "material",
                 ]);
               if (
                 w.framePosition !== undefined &&
@@ -324,6 +392,14 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
                 offset,
                 width,
                 height: windowHeight,
+                ...(w.material === undefined
+                  ? {}
+                  : {
+                      material: parseSurfaceMaterial(
+                        w.material,
+                        `${p}.material`,
+                      ),
+                    }),
                 sill,
                 ...(w.type === undefined ? {} : { type: w.type }),
                 ...(panels === undefined ? {} : { panels }),
@@ -353,6 +429,14 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
       fail(path, "дверные и оконные проёмы пересекаются");
     return {
       id: wallId,
+      ...(wall.materials === undefined
+        ? {}
+        : {
+            materials: parseMaterials(wall.materials, `${path}.materials`, [
+              "sideA",
+              "sideB",
+            ]),
+          }),
       startPointId,
       endPointId,
       ...(windows === undefined ? {} : { windows }),
@@ -455,15 +539,32 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
       );
     floor = { outline };
   }
-  return {
+  const result: FloorPlanGeometry = {
     version: 1,
     units: "m",
     defaults: { height, thickness },
+    ...(root.materials === undefined
+      ? {}
+      : {
+          materials: parseMaterials(root.materials, "$.materials", [
+            "wall",
+            "floor",
+            "doorLeaf",
+            "doorFrame",
+            "windowFrame",
+          ]),
+        }),
     points,
     walls,
     ...(viewer ? { viewer } : {}),
     ...(floor ? { floor } : {}),
   };
+  return root.rooms === undefined
+    ? result
+    : {
+        ...result,
+        rooms: parseRooms(root.rooms, result, parseSurfaceMaterial),
+      };
 }
 
 /** Pure CPU calculation; creates no renderer, GPU resources, or database writes. */
@@ -538,7 +639,7 @@ export function generateWallSegments(input: unknown): WallBox[] {
       ...(wall.doors ?? []).map((d) => ({ ...d, sill: 0 })),
       ...(wall.windows ?? []),
     ].sort((a, b) => a.offset - b.offset);
-    if (!doors?.length) return [box];
+    if (!doors?.length) return [{ ...box, wallId: box.id }];
     const pieces: WallBox[] = [];
     const piece = (
       from: number,
@@ -551,6 +652,7 @@ export function generateWallSegments(input: unknown): WallBox[] {
       const along = (from + to - box.size[0]) / 2;
       pieces.push({
         id: `${box.id}_part_${pieces.length}`,
+        wallId: box.id,
         size: [to - from, top - bottom, box.size[2]],
         position: [
           box.position[0] + along * Math.cos(box.rotationY),

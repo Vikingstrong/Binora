@@ -15,6 +15,11 @@ export function followRoomWallEdges(plan: FloorPlanGeometry, outline: readonly R
     ...generateWindowParts(core).glass.flatMap(footprint),
   ];
   const sign = Math.sign(outline.reduce((s,a,i)=>{const b=outline[(i+1)%outline.length]!;return s+a.x*b.z-b.x*a.z;},0));
+  const edgeDistance = (p: {x:number;z:number}, a: RoomVertex, b: RoomVertex) => {
+    const dx=b.x-a.x,dz=b.z-a.z,length2=dx*dx+dz*dz;
+    const t=length2 ? Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/length2)) : 0;
+    return Math.hypot(p.x-a.x-dx*t,p.z-a.z-dz*t);
+  };
   const result: RoomVertex[]=[];
   for(let i=0;i<outline.length;i++) {
     const a=outline[i]!,b=outline[(i+1)%outline.length]!;
@@ -24,7 +29,8 @@ export function followRoomWallEdges(plan: FloorPlanGeometry, outline: readonly R
     if(length<1e-6) continue;
     const ux=(b.x-a.x)/length, uz=(b.z-a.z)/length;
     const samples=corners.map(p=>({p,t:(p.x-a.x)*ux+(p.z-a.z)*uz,d:sign*(ux*(p.z-a.z)-uz*(p.x-a.x))}))
-      .filter(v=>v.t>1e-6 && v.t<length-1e-6 && v.d>1e-7 && v.d<=maxDeviation && pointInOutline(v.p,outline))
+      .filter(v=>v.t>1e-6 && v.t<length-1e-6 && v.d>1e-7 && v.d<=maxDeviation && pointInOutline(v.p,outline)
+        && !outline.some((other,j)=>j!==i && edgeDistance(v.p,other,outline[(j+1)%outline.length]!) < edgeDistance(v.p,a,b)-1e-8))
       .sort((a,b)=>a.t-b.t || b.d-a.d)
       .filter((v,i,list)=>i===0 || v.t-list[i-1]!.t>1e-7);
     const chain=[{p:a,t:0,d:0}];

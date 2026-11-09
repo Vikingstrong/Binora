@@ -1,4 +1,5 @@
 "use client";
+import { DimensionsNotice } from "./dimensions-notice";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
@@ -98,6 +99,7 @@ export function ApartmentViewer({ apartmentId }: { apartmentId: string }) {
     </>}
     {authenticated && currentUserLoaded && scene && !expired && <>
       <p className="text-sm text-muted-foreground">Квартира {scene.number}. Доступ до {new Date(scene.expiresAt).toLocaleString("ru-RU")}.</p>
+      <DimensionsNotice />
       <ApartmentScene geometry={scene.geometry} />
     </>}
   </div>;

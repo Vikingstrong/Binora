@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { followRoomWallEdges } from "./room-wall-boundary";
 import { moveRoomVertex } from "./room-vertex-edit";
+import { RoomQuickPanel } from "./room-quick-panel";
+import { roomDimensions } from "./room-dimensions";
 import { useLengthUnit } from "./length-unit";
 type Point = { x: number; z: number };
 const roomError = (cause: unknown) =>
@@ -29,8 +31,13 @@ export function useRoomsTool(
   width: number,
   board: RefObject<SVGSVGElement | null>,
   commit: (commands: EditorCommand[]) => boolean,
+  quick: { selectable: boolean; select: () => void; scale: (factor: number) => boolean },
 ) {
   const { factor, unit } = useLengthUnit();
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [dimensions, setDimensions] = useState(false);
+  const [measuring, setMeasuring] = useState(false);
+  const [measurement, setMeasurement] = useState<{roomId: string; at: Point; plan: FloorPlanGeometry} | null>(null);
   const [selected, setSelected] = useState<string | null>(null),
     [vertex, setVertex] = useState<number | null>(null),
     [draft, setDraft] = useState<RoomVertex[] | null>(null),
@@ -127,6 +134,8 @@ export function useRoomsTool(
     setPreview(null);
     setVertex(null);
     setCursor(null);
+    setQuickOpen(false);
+    setMeasuring(false);
     setError("");
     setInvalid(false);
   }
@@ -306,6 +315,7 @@ export function useRoomsTool(
         type,
         outline: fittedOutline(draft),
         ...(base?.material ? { material: base.material } : {}),
+        ...(base?.referenceArea === undefined ? {} : { referenceArea: base.referenceArea }),
       };
       try {
         applyCommands(plan, roomCommands(next));
@@ -354,6 +364,7 @@ export function useRoomsTool(
             onChange={(e) => {
               cancel();
               setSelected(e.target.value || null);
+              setQuickOpen(true);
             }}
           >
             <option value="">Выберите комнату</option>
@@ -573,7 +584,7 @@ export function useRoomsTool(
   const overlay = visible && (
     <g>
       {rooms.map((room) => {
-        const selectedHere = active && selected === room.id,
+        const selectedHere = (active || quick.selectable) && selected === room.id,
           outline = selectedHere ? shown : room.outline,
           p = roomLabelPoint(room.outline);
         return (
@@ -593,22 +604,33 @@ export function useRoomsTool(
               strokeDasharray={
                 room.review ? `${width / 100} ${width / 160}` : undefined
               }
-              pointerEvents={active && draft === null ? "all" : "none"}
+              pointerEvents={(active || quick.selectable) && draft === null ? "all" : "none"}
               onPointerDown={(e) => {
-                if (!active || draft !== null) return;
+                if ((!active && !quick.selectable) || draft !== null || !e.isPrimary || e.button !== 0) return;
                 e.stopPropagation();
+                if (measuring && selected === room.id) {
+                  const at = position(e);
+                  if (at) setMeasurement({roomId: room.id, at, plan});
+                  setMeasuring(false);
+                  return;
+                }
+                quick.select();
+                setQuickOpen(true);
                 board.current?.focus({ preventScroll: true });
                 setSelected(room.id);
                 setVertex(null);
                 setError("");
               }}
-              role={active ? "button" : undefined}
-              tabIndex={active ? 0 : undefined}
+              onPointerUp={(e) => { if (active || quick.selectable) e.stopPropagation(); }}
+              role={active || quick.selectable ? "button" : undefined}
+              tabIndex={active || quick.selectable ? 0 : undefined}
               aria-label={`Комната ${room.name}`}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   cancel();
+                  quick.select();
+                  setQuickOpen(true);
                   setSelected(room.id);
                 }
               }}
@@ -656,7 +678,7 @@ export function useRoomsTool(
           pointerEvents="none"
         />
       )}
-      {active &&
+      {active && !measuring &&
         shown.map((p, i) => (
           <circle
             key={i}
@@ -682,7 +704,34 @@ export function useRoomsTool(
         ))}
     </g>
   );
+  const measured = chosen && dimensions && (active || quick.selectable) && draft === null
+    ? roomDimensions(plan, chosen, measurement?.roomId === chosen.id && measurement.plan === plan ? measurement.at : undefined) : [];
+  const dimensionOverlay = measured.length > 0 && <g pointerEvents="none" aria-label="Внутренние размеры комнаты">
+    {measured.map((m,i)=><g key={i}>
+      <line x1={m.start.x} y1={m.start.z} x2={m.end.x} y2={m.end.z} stroke="var(--editor-selection)" strokeWidth={width/350}/>
+      {[m.start,m.end].map((p,j)=><circle key={j} cx={p.x} cy={p.z} r={width/250} fill="var(--editor-selection)"/>)}
+      <text x={m.start.x*.2+m.end.x*.8} y={m.start.z*.2+m.end.z*.8-width/160} textAnchor="middle" fontSize={width/48} fill="var(--foreground)" stroke="var(--card)" strokeWidth={width/200} paintOrder="stroke">{(m.length*factor).toFixed(unit === "м" ? 2 : 0)} {unit}</text>
+    </g>)}
+  </g>;
+  const quickPanel = chosen && quickOpen && (active || quick.selectable) && draft === null && <div>
+    <RoomQuickPanel key={chosen.id} plan={plan} room={chosen}
+      close={()=>{setQuickOpen(false);setMeasuring(false);}}
+      saveArea={area=>{
+        const {referenceArea: _old, ...rest}=chosen;
+        void _old;
+        return commit(roomCommands({...rest,...(area===undefined ? {} : {referenceArea:area})}));
+      }} applyScale={quick.scale} dimensions={dimensions}
+      toggleDimensions={()=>{setDimensions(!dimensions);setMeasuring(false);setMeasurement(null);}}
+      measuring={measuring} measure={()=>{setMeasuring(!measuring);setDimensions(true);}}/>
+    {dimensions && !chosen.review && measured.length===0 && <p role="status" className="mt-2 rounded-lg border bg-card p-2 text-sm lg:absolute lg:bottom-3 lg:left-3 lg:max-w-xs">В этом месте не найдены две поверхности стен внутри комнаты. Выберите другое место измерения.</p>}
+  </div>;
   return {
+    quickPanel,
+    openCalibration: () => {
+      const room = rooms.find(r=>r.id===selected) ?? rooms.find(r=>!r.review) ?? rooms[0];
+      if (room) {setSelected(room.id);setQuickOpen(true);}
+    },
+    dimensionOverlay,
     controls,
     properties,
     feedback,

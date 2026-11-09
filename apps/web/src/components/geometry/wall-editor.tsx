@@ -28,6 +28,7 @@ import {
   findWalkStart,
   viewForward,
 } from "@/components/viewer/movement";
+import { DimensionsNotice } from "@/components/viewer/dimensions-notice";
 import { ApartmentScene } from "@/components/viewer/apartment-scene";
 import { usePlanNavigation } from "./use-plan-navigation";
 import { useDoorTool } from "./door-tool";
@@ -283,6 +284,11 @@ function EditorContent({
     view.width,
     board,
     (commands) => commit(commands, true),
+    {
+      selectable: tool === "select",
+      select: () => setSelected(null),
+      scale: applyRoomScale,
+    },
   );
   const current = draft ?? geometry;
   const floor = useMemo(() => generateFloorRectangle(geometry), [geometry]);
@@ -525,8 +531,10 @@ function EditorContent({
         !windowTool.dragging() &&
         !floorTool.dragging() &&
         !roomsTool.dragging()
-      )
+      ) {
         setSelected(null);
+        roomsTool.deselect();
+      }
     };
     window.addEventListener("keydown", clear);
     return () => window.removeEventListener("keydown", clear);
@@ -669,6 +677,39 @@ function EditorContent({
     setTool(next);
     setStart(null);
     setDraft(null);
+  }
+  function applyRoomScale(ratio: number) {
+    try {
+      if (roomsTool.pending() || floorTool.pending() || roomsTool.dragging())
+        throw Error("Сначала завершите редактирование контура.");
+      if (Math.abs(ratio - 1) < 1e-12) return true;
+      const origin = underlay ?? { x: 0, z: 0 };
+      const commands = planScaleCommands(editor.geometry, ratio, origin);
+      const plan = applyCommands(editor.geometry, commands);
+      checkDisplayBounds(plan);
+      const next = underlay ? { ...underlay, scale: underlay.scale * ratio } : null;
+      if (
+        next &&
+        (next.width * next.scale > 10000 || next.height * next.scale > 10000)
+      )
+        throw Error(
+          "Размер подложки после масштабирования должен быть не больше 10 км",
+        );
+      remember();
+      setGeometry(editor.execute(commands));
+      setUnderlay(next);
+      if (underlay && next)
+        setCalibration(calibrationMarkers(calibration.map(p => ({
+          x: (p.x - underlay.x) / underlay.scale,
+          z: (p.z - underlay.z) / underlay.scale,
+        })), next));
+      fit(plan, next);
+      setError(null);
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Ошибка масштаба");
+      return false;
+    }
   }
   function zoom(factor: number) {
     setView((old) => {
@@ -1066,6 +1107,7 @@ function EditorContent({
   );
   return (
     <>
+      <DimensionsNotice />
       <ViewerFrame label="Редактор планировки" onDisplayChange={keepEditor}>
         <div ref={editorScope} className="space-y-5" key={unit}>
           <label className="block text-sm">
@@ -1520,6 +1562,18 @@ function EditorContent({
             </form>
           )}
           {tool === "scale" && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+              <p className="text-sm">
+                Есть площади комнат на чертеже? Можно подобрать общий масштаб по ним.
+              </p>
+              <Button variant="outline" disabled={!geometry.rooms?.length} onClick={() => {
+                changeTool("room");
+                setLayers(old => ({ ...old, rooms: true }));
+                roomsTool.openCalibration();
+              }}>По площадям комнат</Button>
+            </div>
+          )}
+          {tool === "scale" && (
             <form
               className="flex flex-wrap items-end gap-3 rounded-lg border p-4"
               onSubmit={(e) => {
@@ -1850,6 +1904,7 @@ function EditorContent({
               </div>
             );
           })}
+          <div className="relative space-y-2">
           <svg
             ref={board}
             viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`}
@@ -1867,6 +1922,7 @@ function EditorContent({
               navigation.key(e);
               if (e.key === "Escape") {
                 e.stopPropagation();
+                if (tool === "select") roomsTool.deselect();
                 if (tool === "room") {
                   roomsTool.deselect();
                   return;
@@ -2260,7 +2316,10 @@ function EditorContent({
                 pointerEvents="none"
               />
             )}
+            {roomsTool.dimensionOverlay}
           </svg>
+          {roomsTool.quickPanel}
+          </div>
           {roomsTool.controls}
           {roomsTool.feedback}
           {error && (

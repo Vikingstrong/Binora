@@ -42,6 +42,8 @@ export interface PlanRoom {
   readonly outline: readonly RoomVertex[];
   readonly material?: SurfaceMaterial;
   readonly review?: true;
+  /** Area printed on the source drawing, in m²; never replaces computed area. */
+  readonly referenceArea?: number;
 }
 const areaEps = 1e-7;
 function line(
@@ -343,6 +345,7 @@ export function parseRooms(
         "outline",
         "material",
         "review",
+        "referenceArea",
       ]),
       id = ident(r.id, `${path}.id`);
     if (ids.has(id))
@@ -365,6 +368,17 @@ export function parseRooms(
       throw new GeometryValidationError(
         `${path}.type`,
         "неизвестный тип комнаты",
+      );
+    if (
+      r.referenceArea !== undefined &&
+      (typeof r.referenceArea !== "number" ||
+        !Number.isFinite(r.referenceArea) ||
+        r.referenceArea <= 0 ||
+        r.referenceArea > 400000000)
+    )
+      throw new GeometryValidationError(
+        `${path}.referenceArea`,
+        "положительная площадь до 400 000 000 м²",
       );
     if (r.review !== undefined && r.review !== true)
       throw new GeometryValidationError(`${path}.review`, "ожидается true");
@@ -440,6 +454,9 @@ export function parseRooms(
         ? {}
         : { material: parseMaterial(r.material, `${path}.material`) }),
       ...(r.review ? { review: true as const } : {}),
+      ...(r.referenceArea === undefined
+        ? {}
+        : { referenceArea: r.referenceArea as number }),
     };
   });
   if (rooms.length) {

@@ -45,7 +45,7 @@ describe('Plan editor persistence and permissions', () => {
   });
   it('round-trips rooms, floor material and metadata with revision checks', async () => {
     const floor = { outline: [{x:0,z:0},{x:6,z:0},{x:6,z:5},{x:0,z:5}] };
-    const rooms = [{ id: 'bedroom', name: 'Спальня', type: 'bedroom', outline: [{x:.1,z:.1},{x:2.9,z:.1},{x:2.9,z:4.9},{x:.1,z:4.9}], material: { id: 'oak', width: .2, height: 1.2, rotation: 90 } }];
+    const rooms = [{ id: 'bedroom', name: 'Спальня', type: 'bedroom', referenceArea: 15, outline: [{x:.1,z:.1},{x:2.9,z:.1},{x:2.9,z:4.9},{x:.1,z:4.9}], material: { id: 'oak', width: .2, height: 1.2, rotation: 90 } }];
     const payload = editorInput({ ...input(), geometry: { ...geometry, floor, rooms } });
     await service.editor('actor', 'building', 'plan', payload);
     await expect(service.editor('actor', 'building', 'plan')).resolves.toMatchObject({ revision: 1, geometry: { floor, rooms } });

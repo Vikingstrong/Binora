@@ -74,6 +74,7 @@ export function planScaleCommands(
         outline: room.outline.map((p) => ({ ...p, ...position(p) })),
       })),
     });
+  if (plan.furniture) commands.push({type:"setFurniture", furniture:plan.furniture.map(f=>({...f,...position(f)}))});
   if (plan.viewer?.spawn)
     commands.push({
       type: "setViewer",

@@ -42,7 +42,8 @@ const messagesAllowed: Record<string, RegExp> = {
   POST: new RegExp(`^(apartments/${uuid}|${uuid}/(send|claim|transfer))$`),
 };
 const viewerAllowed: Record<string, RegExp> = {
-  GET: new RegExp(`^apartments/${uuid}/(access|geometry)$`),
+  PUT: new RegExp(`^apartments/${uuid}/furniture$`),
+  GET: new RegExp(`^apartments/${uuid}/(access|geometry|furniture)$`),
   POST: new RegExp(`^apartments/${uuid}/unlock$`),
 };
 const fail = (status: number, code: string, message: string) =>
@@ -179,7 +180,7 @@ export async function proxy(
             ? 2 * 1024 * 1024
             : namespace === "admin" && path.startsWith("buildings/")
               ? 65536
-              : 8192,
+              : namespace === "viewer" && path.endsWith("/furniture") ? 65536 : 8192,
         );
         if (!multipart) JSON.parse(body as string);
       } catch {

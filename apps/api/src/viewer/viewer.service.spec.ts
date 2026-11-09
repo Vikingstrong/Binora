@@ -43,7 +43,7 @@ describe('Client 3D access', () => {
     const result = await service.unlock('user', 'apartment', {});
     expect(result.balance).toBe(2); expect(Date.parse(result.expiresAt) - now.getTime()).toBe(VIEW_ACCESS_MS);
     expect(entries).toEqual([{ userId: 'user', apartmentId: 'apartment', delta: -1, balanceAfter: 2 }]);
-    expect(await service.geometry('user', 'apartment')).toEqual({ apartmentId: 'apartment', number: '12', expiresAt: result.expiresAt, geometry });
+    expect(await service.geometry('user', 'apartment')).toEqual({ apartmentId: 'apartment', number: '12', expiresAt: result.expiresAt, geometry, sourcePlanId:null, sourceRevision:0 });
   });
   it('repeated unlock is free and does not extend expiration', async () => {
     const first = await service.unlock('user', 'apartment', {}); now = new Date(now.getTime() + 3600000);

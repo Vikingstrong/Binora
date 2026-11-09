@@ -159,7 +159,7 @@ export function surfaceGeometryKey(input: unknown) {
       }
     : input;
   return JSON.stringify(normalized, (key, value: unknown) => {
-    if (key === "materials" || key === "material") return undefined;
+    if (key === "materials" || key === "material" || key === "furniture") return undefined;
     return value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(
           Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),

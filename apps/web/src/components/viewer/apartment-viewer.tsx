@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { parseGeometry, type FloorPlanGeometry } from "@binora/geometry";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
-const ApartmentScene = dynamic(() => import("./apartment-scene").then(m => m.ApartmentScene), { ssr: false, loading: () => <p role="status">Подготовка 3D…</p> });
+const PersonalFurnitureScene = dynamic(() => import("@/components/furniture/personal-furniture-scene").then(m => m.PersonalFurnitureScene), {ssr:false,loading:()=> <p role="status">Подготовка 3D и мебели…</p>});
 type Access = { apartmentId: string; available: boolean; active: boolean; balance: number; expiresAt: string | null; cost: number };
-type Scene = { geometry: FloorPlanGeometry; expiresAt: string; number: string };
+type Scene = { sourcePlanId:string; sourceRevision:number; geometry: FloorPlanGeometry; expiresAt: string; number: string };
 class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 async function viewerRequest(id: string, action: string, signal?: AbortSignal) {
   const post = action === "unlock";
@@ -67,7 +67,7 @@ export function ApartmentViewer({ apartmentId }: { apartmentId: string }) {
       }
       const result = await viewerRequest(apartmentId, "geometry");
       const geometry = parseGeometry(result.geometry);
-      if (generation === session.current) { setScene({ geometry, expiresAt: result.expiresAt, number: result.number }); setExpired(false); }
+      if (generation === session.current) { setScene({ geometry, sourcePlanId:result.sourcePlanId,sourceRevision:result.sourceRevision, expiresAt: result.expiresAt, number: result.number }); setExpired(false); }
     } catch (cause) {
       if (generation !== session.current) return;
       setError(cause instanceof Error ? cause.message : "Просмотр недоступен");
@@ -100,7 +100,7 @@ export function ApartmentViewer({ apartmentId }: { apartmentId: string }) {
     {authenticated && currentUserLoaded && scene && !expired && <>
       <p className="text-sm text-muted-foreground">Квартира {scene.number}. Доступ до {new Date(scene.expiresAt).toLocaleString("ru-RU")}.</p>
       <DimensionsNotice />
-      <ApartmentScene geometry={scene.geometry} />
+      <PersonalFurnitureScene key={`${userId}-${apartmentId}-${scene.sourcePlanId}-${scene.sourceRevision}`} geometry={scene.geometry} apartmentId={apartmentId} sourcePlanId={scene.sourcePlanId} sourceRevision={scene.sourceRevision} reopen={()=>void open(false)}/>
     </>}
   </div>;
 }

@@ -1,4 +1,4 @@
-import { parseGeometry, MIN_WALL_LENGTH, reconcileRooms } from "./index.ts";
+import { parseGeometry, MIN_WALL_LENGTH, reconcileRooms, reconcileFurniture } from "./index.ts";
 import type {
   FloorPlanGeometry,
   PlanPoint,
@@ -10,6 +10,7 @@ import type {
 
 type Position = Pick<PlanPoint, "x" | "z">;
 export type EditorCommand =
+  | { type: "setFurniture"; furniture: FloorPlanGeometry["furniture"] | null }
   | { type: "setRooms"; rooms: FloorPlanGeometry["rooms"] | null }
   | { type: "setMaterials"; materials: FloorPlanGeometry["materials"] | null }
   | {
@@ -61,6 +62,12 @@ export function applyCommands(
   let plan = parseGeometry(input);
   for (const command of commands) {
     switch (command.type) {
+      case "setFurniture": {
+        const { furniture: _furniture, ...rest } = plan;
+        void _furniture;
+        plan = command.furniture ? { ...rest, furniture: command.furniture } : rest;
+        break;
+      }
       case "setRooms": {
         const { rooms: _rooms, ...rest } = plan;
         void _rooms;
@@ -243,9 +250,10 @@ export function applyCommands(
       ].includes(c.type),
     )
   ) {
-    const core = parseGeometry({ ...plan, rooms: undefined });
-    plan = reconcileRooms({ ...core, rooms: plan.rooms });
+    const core = parseGeometry({ ...plan, rooms: undefined, furniture: undefined });
+    plan = { ...reconcileRooms({ ...core, rooms: plan.rooms }), ...(plan.furniture ? {furniture:plan.furniture} : {}) };
   }
+  if (plan.furniture?.length) plan = { ...plan, furniture: reconcileFurniture(plan) };
   return parseGeometry(plan);
 }
 

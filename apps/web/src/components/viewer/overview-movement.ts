@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
-const keys = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
+const keys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
 /** Translate the camera and orbit target together on X/Z, independent of pitch. */
 export function moveOverview(
   camera: THREE.Camera,
@@ -10,7 +10,8 @@ export function moveOverview(
 ) {
   const forward = Number(held.has("KeyW")) - Number(held.has("KeyS"));
   const sideways = Number(held.has("KeyD")) - Number(held.has("KeyA"));
-  const length = Math.hypot(forward, sideways);
+  const vertical = Number(held.has("KeyE")) - Number(held.has("KeyQ"));
+  const length = Math.hypot(forward, sideways, vertical);
   if (!length || !Number.isFinite(dt) || dt <= 0) return false;
   camera.updateMatrixWorld();
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
@@ -18,7 +19,7 @@ export function moveOverview(
   right.normalize();
   const delta = new THREE.Vector3(
     right.z * forward + right.x * sideways,
-    0,
+    vertical,
     -right.x * forward + right.z * sideways,
   ).multiplyScalar((3 * Math.min(dt, 0.05)) / length);
   camera.position.add(delta);

@@ -6,6 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createLandscapeLock } from "./landscape-orientation";
+import { X, Maximize } from "lucide-react";
 import { Button } from "@/components/ui/button";
 type Mode = "normal" | "native" | "immersive";
 const focusable =
@@ -15,17 +17,35 @@ export function ViewerFrame({
   children,
   onDisplayChange,
   label = "3D-планировка",
+  startExpanded = false,
+  onClose,
+  overlayControls = false,
+  onEscape,
+  preferLandscape = false,
 }: {
   children: ReactNode;
   onDisplayChange: () => void;
   label?: string;
+  startExpanded?: boolean;
+  onClose?: () => void;
+  overlayControls?: boolean;
+  onEscape?: () => void;
+  preferLandscape?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  const escapeRef = useRef(onEscape);
+  useEffect(() => {
+    closeRef.current = onClose;
+    escapeRef.current = onEscape;
+  }, [onClose, onEscape]);
   const trigger = useRef<HTMLButtonElement>(null);
-  const modeRef = useRef<Mode>("normal");
+  const modeRef = useRef<Mode>(startExpanded ? "immersive" : "normal");
   const mounted = useRef(false);
   const request = useRef(0);
-  const [mode, setMode] = useState<Mode>("normal");
+  const [mode, setMode] = useState<Mode>(
+    startExpanded ? "immersive" : "normal",
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const change = useCallback(
@@ -52,8 +72,32 @@ export function ViewerFrame({
       }
     }
     change("normal");
+    closeRef.current?.();
     trigger.current?.focus({ preventScroll: true });
   }, [change]);
+  useEffect(() => {
+    if (!preferLandscape) return;
+    const node = root.current;
+    const mobile = window.matchMedia("(pointer: coarse)");
+    // Some DOM typings omit lock() because not all browsers implement it.
+    const orientation = window.screen.orientation as ScreenOrientation & {
+      lock?: (value: "landscape") => Promise<void>;
+    };
+    const lock = createLandscapeLock(orientation);
+    const sync = () => {
+      if (mobile.matches && node && document.fullscreenElement === node)
+        void lock.enter();
+      else lock.leave();
+    };
+    document.addEventListener("fullscreenchange", sync);
+    mobile.addEventListener("change", sync);
+    sync();
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      mobile.removeEventListener("change", sync);
+      lock.dispose();
+    };
+  }, [preferLandscape]);
   useEffect(() => {
     mounted.current = true;
     const node = root.current;
@@ -64,11 +108,22 @@ export function ViewerFrame({
       if (document.fullscreenElement === node) change("native");
       else if (modeRef.current === "native") {
         request.current++;
-        change("normal");
+        change(startExpanded ? "immersive" : "normal");
         trigger.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("fullscreenchange", sync);
+    // A click that opens an already-loaded scene may still have activation.
+    // After asynchronous loading the browser can require another explicit tap;
+    // the viewport workspace remains open in that case.
+    if (
+      startExpanded &&
+      navigator.userActivation?.isActive &&
+      document.fullscreenEnabled &&
+      node?.requestFullscreen
+    ) {
+      void node.requestFullscreen().catch(() => {});
+    }
     return () => {
       mounted.current = false;
       invalidate();
@@ -76,7 +131,7 @@ export function ViewerFrame({
       if (node && document.fullscreenElement === node)
         void document.exitFullscreen().catch(() => {});
     };
-  }, [change]);
+  }, [change, startExpanded]);
   const expanded = mode !== "normal";
   useEffect(() => {
     if (!expanded || !root.current) return;
@@ -98,9 +153,11 @@ export function ViewerFrame({
       ancestor = ancestor.parentElement;
     }
     const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        void exit();
+        if (escapeRef.current) escapeRef.current();
+        else void exit();
         return;
       }
       if (event.key !== "Tab") return;
@@ -154,7 +211,20 @@ export function ViewerFrame({
   async function toggle() {
     if (pending) return;
     setError("");
-    if (modeRef.current !== "normal") {
+    if (modeRef.current === "native" && overlayControls) {
+      try {
+        if (document.fullscreenElement === root.current)
+          await document.exitFullscreen();
+        change("immersive");
+      } catch {
+        setError("Используйте системную кнопку выхода из полного экрана.");
+      }
+      return;
+    }
+    if (
+      modeRef.current === "native" ||
+      (modeRef.current === "immersive" && !startExpanded)
+    ) {
       await exit();
       return;
     }
@@ -232,41 +302,90 @@ export function ViewerFrame({
       data-viewer-expanded={expanded}
       data-expanded={expanded}
       data-fullscreen-mode={mode}
-      className={`group/viewer bg-background text-foreground ${expanded ? "fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col gap-3 overflow-hidden pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]" : "space-y-3"}`}
+      className={`group/viewer bg-background text-foreground ${expanded && overlayControls ? "fixed inset-0 z-[100] h-[100dvh] w-screen overflow-hidden" : expanded ? "fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col gap-3 overflow-hidden pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]" : overlayControls ? "relative h-[75dvh] min-h-80 overflow-hidden" : "space-y-3"}`}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
+      <div
+        className={
+          overlayControls
+            ? "absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex gap-2"
+            : "flex shrink-0 items-center justify-between gap-2"
+        }
+      >
+        <p
+          className={`${overlayControls ? "hidden" : startExpanded ? "hidden sm:block" : ""} text-sm text-muted-foreground`}
+        >
           {mode === "immersive"
             ? "Развёрнуто в окне браузера"
             : expanded
               ? "Полноэкранный просмотр"
               : label}
         </p>
-        <Button
-          title="Полный экран — F"
-          ref={trigger}
-          variant="outline"
-          disabled={pending}
-          aria-pressed={expanded}
-          onClick={() => void toggle()}
-        >
-          {pending
-            ? "Открываем…"
-            : expanded
-              ? "Выйти из полного экрана"
-              : "На весь экран"}
-        </Button>
+        <div className="ml-auto flex min-w-0 gap-2">
+          <Button
+            type="button"
+            title="Полный экран — F"
+            size={overlayControls ? "icon" : "default"}
+            aria-label={overlayControls ? "Полный экран" : undefined}
+            ref={trigger}
+            variant="outline"
+            disabled={pending}
+            aria-pressed={expanded}
+            onClick={() => void toggle()}
+          >
+            {overlayControls ? (
+              <Maximize aria-hidden="true" />
+            ) : pending ? (
+              "Открываем…"
+            ) : expanded ? (
+              startExpanded && mode === "immersive" ? (
+                "Скрыть панели браузера"
+              ) : (
+                "Выйти из полного экрана"
+              )
+            ) : (
+              "На весь экран"
+            )}
+          </Button>
+          {startExpanded && expanded && (
+            <Button
+              type="button"
+              variant="outline"
+              size={overlayControls ? "icon" : "default"}
+              aria-label="Закрыть 3D"
+              onClick={() => void exit()}
+            >
+              {overlayControls ? <X aria-hidden="true" /> : "Закрыть 3D"}
+            </Button>
+          )}
+        </div>
       </div>
+      {preferLandscape && expanded && (
+        <p
+          role="status"
+          className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)] z-20 hidden max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-lg bg-card/90 px-3 py-2 text-center text-sm text-card-foreground [@media(pointer:coarse)_and_(orientation:portrait)]:block"
+        >
+          Поверните телефон горизонтально
+        </p>
+      )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className={
+            overlayControls
+              ? "absolute left-3 right-3 top-16 z-50 rounded-lg bg-card p-3 text-sm text-destructive"
+              : "text-sm text-destructive"
+          }
+        >
           {error}
         </p>
       )}
       <div
         className={
-          expanded
-            ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
-            : "space-y-3"
+          overlayControls
+            ? "absolute inset-0"
+            : expanded
+              ? `flex min-h-0 flex-1 flex-col gap-2 ${startExpanded ? "overflow-hidden" : "overflow-y-auto"}`
+              : "space-y-3"
         }
       >
         {children}

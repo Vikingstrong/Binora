@@ -139,3 +139,14 @@ test("binding ignores forms/modifiers/disabled mode, stops on blur and visibilit
     }
   }
 });
+
+test("Q/E moves camera and orbit target vertically without changing their relative view", () => {
+  const target = new THREE.Vector3(),
+    c = camera(),
+    offset = c.position.clone().sub(target);
+  assert.equal(moveOverview(c, target, new Set(["KeyE"]), 0.05), true);
+  assert.ok(target.y > 0);
+  assert.ok(c.position.clone().sub(target).distanceTo(offset) < 1e-12);
+  moveOverview(c, target, new Set(["KeyQ"]), 0.05);
+  assert.ok(target.length() < 1e-12);
+});

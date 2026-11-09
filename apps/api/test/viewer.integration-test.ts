@@ -20,10 +20,11 @@ beforeAll(async () => {
   await db.user.createMany({data:[ids.user,ids.other].map(id=>({id,email:`${id}@viewer.test`,passwordHash:'unused'}))});
 });
 beforeEach(async () => {
+  await db.apartmentFurniture.deleteMany({where:{userId:{in:[ids.user,ids.other]}}});
   await db.apartmentViewGrant.deleteMany({where:{userId:{in:[ids.user,ids.other]}}});
   await db.viewBalanceEntry.deleteMany({where:{userId:{in:[ids.user,ids.other]}}});
   await db.user.update({where:{id:ids.user},data:{viewBalance:3,isActive:true}});
-  await db.floorPlan.update({where:{id:ids.plan},data:{geometry,geometryVersion:1}});
+  await db.floorPlan.update({where:{id:ids.plan},data:{geometry,geometryVersion:1,editorRevision:0}});
   await db.apartment.updateMany({where:{id:{in:[ids.a,ids.b]}},data:{publicationStatus:'PUBLISHED'}});
   await db.project.update({where:{id:ids.project},data:{publicationStatus:'PUBLISHED'}});
   await db.developer.update({where:{id:ids.company},data:{publicationStatus:'PUBLISHED'}});
@@ -88,4 +89,50 @@ it('journal failure rolls back the grant and debit in PostgreSQL',async()=>{
   try{await expect(new ViewerService(wrapped as unknown as PrismaService).unlock(ids.user,ids.a,{})).rejects.toThrow('Injected journal failure');}finally{await actual.$disconnect();}
   expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(3);
   expect(await db.apartmentViewGrant.count({where:{userId:ids.user}})).toBe(0);
+});
+
+const furnitureItem={id:'bed',model:'bed-double',x:2,z:2,width:1.6,length:2,yaw:0};
+async function furnished() {
+  const source={...geometry,floor:{outline:[{x:0,z:0},{x:4,z:0},{x:4,z:4},{x:0,z:4}]},furniture:[furnitureItem]};
+  await db.floorPlan.update({where:{id:ids.plan},data:{geometry:source,editorRevision:3}});
+  await service.unlock(ids.user,ids.a,{});
+  return source;
+}
+const furnitureBody=(revision=0,items=[furnitureItem],sourceRevision=3)=>({revision,sourcePlanId:ids.plan,sourceRevision,furniture:items});
+it('private furniture persists across connections, stays isolated by user/apartment, and does not mutate the source',async()=>{
+  const source=await furnished();
+  expect(await service.furniture(ids.user,ids.a)).toMatchObject({revision:0,personal:false,furniture:[furnitureItem]});
+  expect(await db.apartmentFurniture.count({where:{userId:ids.user}})).toBe(0);
+  const moved={...furnitureItem,x:2.5};
+  expect(await service.furniture(ids.user,ids.a,furnitureBody(0,[moved]))).toMatchObject({revision:1,personal:true,furniture:[moved]});
+  const separate=client();try{expect(await new ViewerService(separate as unknown as PrismaService).furniture(ids.user,ids.a)).toMatchObject({revision:1,furniture:[moved]});}finally{await separate.$disconnect();}
+  await service.unlock(ids.other,ids.a,{});await service.unlock(ids.user,ids.b,{});
+  expect(await service.furniture(ids.other,ids.a)).toMatchObject({revision:0,personal:false,furniture:[furnitureItem]});
+  expect(await service.furniture(ids.user,ids.b)).toMatchObject({revision:0,personal:false,furniture:[furnitureItem]});
+  expect((await db.floorPlan.findUniqueOrThrow({where:{id:ids.plan}})).geometry).toEqual(source);
+  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(2);
+});
+it('private furniture CAS rejects stale/concurrent changes and identical PUT is a no-op',async()=>{
+  await furnished();await service.furniture(ids.user,ids.a,furnitureBody());
+  await service.furniture(ids.user,ids.a,furnitureBody(1));
+  expect((await service.furniture(ids.user,ids.a)).revision).toBe(1);
+  const results=await Promise.allSettled([service.furniture(ids.user,ids.a,furnitureBody(1,[{...furnitureItem,x:2.1}])),service.furniture(ids.user,ids.a,furnitureBody(1,[{...furnitureItem,x:2.2}]))]);
+  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+  expect((await service.furniture(ids.user,ids.a)).revision).toBe(2);
+});
+it('source changes preserve personal furniture with review and reject saves against the old source',async()=>{
+  await furnished();await service.furniture(ids.user,ids.a,furnitureBody());
+  await db.floorPlan.update({where:{id:ids.plan},data:{editorRevision:4,geometry:{...geometry,floor:{outline:[{x:0,z:0},{x:1,z:0},{x:1,z:1},{x:0,z:1}]}}}});
+  expect(await service.furniture(ids.user,ids.a)).toMatchObject({sourceChanged:true,sourceRevision:4,furniture:[{...furnitureItem,review:true}]});
+  await expect(service.furniture(ids.user,ids.a,furnitureBody(1))).rejects.toMatchObject({status:409});
+  expect(await service.furniture(ids.user,ids.a,furnitureBody(1,[],4))).toMatchObject({revision:2,sourceChanged:false,furniture:[]});
+});
+it('invalid personal furniture and injected identities are rejected before persistence',async()=>{
+  await furnished();
+  for(const input of [{...furnitureBody(),userId:ids.other},furnitureBody(0,[{...furnitureItem,model:'external'}]),furnitureBody(0,[{...furnitureItem,x:0}]),furnitureBody(0,[{...furnitureItem,width:0}])])
+    await expect(service.furniture(ids.user,ids.a,input)).rejects.toMatchObject({status:400});
+  expect(await db.apartmentFurniture.count({where:{userId:ids.user}})).toBe(0);
+  await expect(service.furniture(ids.other,ids.a)).rejects.toMatchObject({status:403});
+  await db.apartmentViewGrant.update({where:{userId_apartmentId:{userId:ids.user,apartmentId:ids.a}},data:{expiresAt:new Date(0)}});
+  await expect(service.furniture(ids.user,ids.a,furnitureBody())).rejects.toMatchObject({status:403});
 });

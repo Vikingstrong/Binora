@@ -1,5 +1,7 @@
 "use client";
 
+import { bindSceneFurniture, type FurnitureInteraction } from "@/components/furniture/scene-furniture";
+import { useSceneFurniture } from "@/components/furniture/use-scene-furniture";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import {
@@ -35,11 +37,17 @@ export function WallPreview({
   materialInteraction,
   materialPanel,
   materialToolbar,
+  furnitureInteraction,
+  furniturePanel,
+  furnitureToolbar,
 }: {
   geometry?: FloorPlanGeometry | typeof plan;
   materialInteraction?: MaterialInteraction;
   materialPanel?: ReactNode;
   materialToolbar?: ReactNode;
+  furnitureInteraction?: FurnitureInteraction;
+  furniturePanel?: ReactNode;
+  furnitureToolbar?: ReactNode;
 }) {
   const {
     geometry: sceneGeometry,
@@ -47,6 +55,7 @@ export function WallPreview({
     runtimeRef,
   } = useSceneMaterials(geometry as FloorPlanGeometry, materialInteraction);
   const floor = useMemo(() => generateFloorRectangle(geometry), [geometry]);
+  const { ref: furnitureLiveRef, runtime: furnitureRuntimeRef } = useSceneFurniture(geometry as FloorPlanGeometry, furnitureInteraction);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<{
     key: string;
@@ -127,6 +136,9 @@ export function WallPreview({
     controls.maxPolarAngle = Math.PI / 2;
     controls.enableDamping = false;
     const render = () => renderer.render(scene, camera);
+    const furnitureScene = bindSceneFurniture(scene, camera, renderer.domElement, controls, render, color);
+    furnitureRuntimeRef.current = furnitureScene;
+    furnitureScene.update(furnitureLiveRef.current.plan, furnitureLiveRef.current.interaction);
     const stopOverviewMovement = bindOverviewMovement(
       camera,
       controls,
@@ -238,6 +250,7 @@ export function WallPreview({
       controls.update();
     }
     resize();
+    if (furnitureLiveRef.current.interaction?.enabled) furnitureScene.top();
     return () => {
       view.current = {
         key,
@@ -246,6 +259,8 @@ export function WallPreview({
       };
       runtimeRef.current = null;
       picker.dispose();
+      furnitureScene.dispose();
+      furnitureRuntimeRef.current = null;
       command.current = null;
       observer.disconnect();
       renderer.domElement.removeEventListener("webglcontextlost", lost);
@@ -265,7 +280,7 @@ export function WallPreview({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [resolvedTheme, attempt, sceneGeometry, liveRef, runtimeRef]);
+  }, [resolvedTheme, attempt, sceneGeometry, liveRef, runtimeRef, furnitureLiveRef, furnitureRuntimeRef]);
 
   return (
     <ViewerFrame onDisplayChange={keepScene}>
@@ -284,7 +299,7 @@ export function WallPreview({
               ["in", "Приблизить"],
               ["out", "Отдалить"],
             ] as const
-          ).map(([action, label]) => (
+          ).filter(([action])=>!furnitureInteraction?.enabled || action === "top" || action === "reset").map(([action, label]) => (
             <Button
               key={action}
               variant="outline"
@@ -294,9 +309,10 @@ export function WallPreview({
               {label}
             </Button>
           ))}
-          {materialToolbar}
+          {furnitureToolbar}
+        {materialToolbar}
         </div>
-        {floor && (
+        {floor && !furnitureInteraction?.enabled && (
           <p className="text-sm text-muted-foreground">
             Габариты стен: {(floor.size[0] * 100).toFixed(0)} ×{" "}
             {(floor.size[1] * 100).toFixed(0)} см.{" "}
@@ -308,7 +324,7 @@ export function WallPreview({
         <div className="relative overflow-hidden rounded-xl border bg-card group-data-[expanded=true]/viewer:flex-1 group-data-[expanded=true]/viewer:min-h-48">
           <div
             ref={host}
-            className="h-[60vh] min-h-80 max-h-[640px] w-full group-data-[expanded=true]/viewer:absolute group-data-[expanded=true]/viewer:inset-0 group-data-[expanded=true]/viewer:h-full group-data-[expanded=true]/viewer:min-h-0 group-data-[expanded=true]/viewer:max-h-none"
+            className={`${furnitureInteraction?.enabled ? "h-[45svh] min-h-60" : "h-[60vh] min-h-80"} max-h-[640px] w-full group-data-[expanded=true]/viewer:absolute group-data-[expanded=true]/viewer:inset-0 group-data-[expanded=true]/viewer:h-full group-data-[expanded=true]/viewer:min-h-0 group-data-[expanded=true]/viewer:max-h-none`}
             role="img"
             aria-label="3D-модель стен и пола текущей планировки"
           />
@@ -330,13 +346,14 @@ export function WallPreview({
             </div>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">
+        {!furnitureInteraction?.enabled && <p className="text-sm text-muted-foreground">
           Перетаскивайте одним пальцем или мышью для вращения; двумя пальцами
           или колёсиком — для масштаба. Кнопки доступны с клавиатуры. Сетка
           помогает оценить масштаб сцены. Нажмите на 3D и используйте WASD для
           перемещения камеры по горизонтали.
-        </p>
+        </p>}
       </div>
+      {furniturePanel}
     </ViewerFrame>
   );
 }

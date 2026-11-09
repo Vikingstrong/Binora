@@ -106,6 +106,7 @@ model FloorPlan {
 }
 
 model Apartment {
+  furnitureLayouts ApartmentFurniture[]
   viewGrants ApartmentViewGrant[]
   viewBalanceEntries ViewBalanceEntry[]
   conversations Conversation[]
@@ -140,6 +141,7 @@ enum UserRole {
 }
 
 model User {
+  furnitureLayouts ApartmentFurniture[]
   apartmentViewGrants ApartmentViewGrant[]
   viewBalanceEntries ViewBalanceEntry[]
   conversations Conversation[] @relation("BuyerConversations")
@@ -269,4 +271,19 @@ model ViewBalanceEntry {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt])
+}
+
+
+model ApartmentFurniture {
+  userId String @db.Uuid
+  apartmentId String @db.Uuid
+  furniture Json
+  revision Int @default(1)
+  sourcePlanId String @db.Uuid
+  sourceRevision Int
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  @@id([userId, apartmentId])
+  @@index([apartmentId])
 }

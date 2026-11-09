@@ -1,6 +1,12 @@
 "use client";
 import {
+  bindSceneFurniture,
+  type FurnitureInteraction,
+} from "@/components/furniture/scene-furniture";
+import { useSceneFurniture } from "@/components/furniture/use-scene-furniture";
+import {
   useCallback,
+  useId,
   useEffect,
   useRef,
   useState,
@@ -30,6 +36,7 @@ import {
 } from "@/components/geometry/material-picking";
 import { addMaterialSurfaces } from "@/components/geometry/material-meshes";
 import { Button } from "@/components/ui/button";
+import { bindEditorCamera } from "./editor-camera";
 import { bindOverviewMovement } from "./overview-movement";
 import { findWalkStart, moveAlongPlan, viewForward } from "./movement";
 import {
@@ -57,17 +64,43 @@ export function ApartmentScene({
   materialInteraction,
   materialPanel,
   materialToolbar,
+  furnitureInteraction,
+  furniturePanel,
+  furnitureToolbar,
+  workspaceToolbar,
+  quickSave,
+  workspaceStatus,
+  workspaceAlert = false,
+  saveState,
+  startExpanded = false,
+  initialWalking = true,
+  onClose,
+  onLeaveFurniture,
 }: {
   geometry: FloorPlanGeometry;
   materialInteraction?: MaterialInteraction;
   materialPanel?: ReactNode;
   materialToolbar?: ReactNode;
+  furnitureInteraction?: FurnitureInteraction;
+  furniturePanel?: ReactNode;
+  furnitureToolbar?: ReactNode;
+  workspaceToolbar?: ReactNode;
+  quickSave?: ReactNode;
+  workspaceStatus?: ReactNode;
+  workspaceAlert?: boolean;
+  saveState?: string;
+  startExpanded?: boolean;
+  initialWalking?: boolean;
+  onClose?: () => void;
+  onLeaveFurniture?: () => boolean;
 }) {
   const {
     geometry: sceneGeometry,
     liveRef,
     runtimeRef,
   } = useSceneMaterials(geometry, materialInteraction);
+  const { ref: furnitureLiveRef, runtime: furnitureRuntimeRef } =
+    useSceneFurniture(geometry as FloorPlanGeometry, furnitureInteraction);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<{
     key: string;
@@ -110,7 +143,11 @@ export function ApartmentScene({
     setJoystickReset((v) => v + 1);
   }, []);
   const { resolvedTheme } = useTheme();
-  const [walking, setWalking] = useState(true);
+  const [requestedWalking, setWalking] = useState(initialWalking);
+  const walking = requestedWalking && !furnitureInteraction?.enabled;
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -215,6 +252,7 @@ export function ApartmentScene({
       ...obstacles,
       ...doorModels.frames,
       ...doorModels.boxes(),
+      ...(furnitureRuntimeRef.current?.boxes() ?? []),
     ];
     const doorRay = new THREE.Raycaster();
     let targetDoor: RenderedDoor | null = null,
@@ -252,11 +290,31 @@ export function ApartmentScene({
     controls.target.copy(center);
     controls.minDistance = span * 0.2;
     controls.maxDistance = span * 4;
-    controls.maxPolarAngle = Math.PI / 2;
+    controls.maxPolarAngle = Math.PI;
     let yaw = 0,
       pitch = 0;
     const draw = () => renderer.render(scene, camera);
+    const furnitureScene = bindSceneFurniture(
+      scene,
+      camera,
+      canvas,
+      controls,
+      draw,
+      color,
+    );
+    furnitureRuntimeRef.current = furnitureScene;
+    furnitureScene.update(
+      furnitureLiveRef.current.plan,
+      furnitureLiveRef.current.interaction,
+    );
     const stopOverviewMovement = bindOverviewMovement(
+      camera,
+      controls,
+      canvas,
+      draw,
+      () => !walking,
+    );
+    const stopEditorCamera = bindEditorCamera(
       camera,
       controls,
       canvas,
@@ -605,6 +663,7 @@ export function ApartmentScene({
       draw();
     }
     resize();
+    if (furnitureLiveRef.current.interaction?.enabled) furnitureScene.top();
     if (walking) frame = requestAnimationFrame(animate);
     else refreshDoor();
     // Initial capture is permitted only while the triggering user activation is liveRef.
@@ -613,6 +672,8 @@ export function ApartmentScene({
     return () => {
       runtimeRef.current = null;
       picker.dispose();
+      furnitureScene.dispose();
+      furnitureRuntimeRef.current = null;
       lockAction.current = null;
       setPointerLocked(false);
       document.removeEventListener("mousemove", lockedMove);
@@ -633,6 +694,7 @@ export function ApartmentScene({
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.removeEventListener("change", draw);
+      stopEditorCamera();
       stopOverviewMovement();
       controls.dispose();
       canvas.removeEventListener("pointerdown", down);
@@ -667,15 +729,56 @@ export function ApartmentScene({
     touchControls,
     liveRef,
     runtimeRef,
+    furnitureLiveRef,
+    furnitureRuntimeRef,
   ]);
   function retryScene() {
     setError("");
     setRetry((v) => v + 1);
   }
   return (
-    <ViewerFrame onDisplayChange={displayChanged}>
+    <ViewerFrame
+      overlayControls
+      preferLandscape
+      onEscape={() => {
+        if (document.pointerLockElement) document.exitPointerLock();
+        else {
+          setMenuOpen(!menuOpen);
+          menuButton.current?.focus({ preventScroll: true });
+        }
+      }}
+      onDisplayChange={displayChanged}
+      startExpanded={startExpanded}
+      onClose={onClose}
+    >
+      <div className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex max-w-[calc(100%-8rem)] items-center gap-2">
+        <Button
+          ref={menuButton}
+          className="pointer-events-auto"
+          variant="outline"
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          onClick={() => {
+            if (document.pointerLockElement) document.exitPointerLock();
+            setMenuOpen(!menuOpen);
+          }}
+        >
+          Меню
+        </Button>
+        {quickSave}
+        {saveState && (
+          <span
+            role="status"
+            className="hidden truncate rounded bg-card/85 sm:block px-2 py-1 text-xs text-card-foreground"
+          >
+            {saveState}
+          </span>
+        )}
+      </div>
       <div
-        className="flex flex-wrap gap-2"
+        id={menuId}
+        hidden={!menuOpen}
+        className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)] z-30 flex max-h-[65dvh] [&[hidden]]:hidden w-[min(22rem,calc(100%-1.5rem))] flex-wrap gap-2 overflow-y-auto rounded-xl border bg-card p-3 text-card-foreground shadow-md"
         role="group"
         aria-label="Режим и камера"
       >
@@ -684,6 +787,7 @@ export function ApartmentScene({
           onClick={() => {
             held.current.clear();
             setWalking(false);
+            setMenuOpen(false);
           }}
         >
           Осмотр
@@ -691,38 +795,48 @@ export function ApartmentScene({
         <Button
           variant={walking ? "default" : "outline"}
           onClick={() => {
+            if (furnitureInteraction?.enabled && !onLeaveFurniture?.()) return;
             held.current.clear();
             setWalking(true);
+            setMenuOpen(false);
           }}
         >
           Прогулка
         </Button>
-        {(
-          [
-            ["reset", "Начальный ракурс"],
-            ["top", "Сверху"],
-            ["left", "Повернуть влево"],
-            ["right", "Повернуть вправо"],
-            ["in", "Приблизить"],
-            ["out", "Отдалить"],
-          ] as const
-        )
-          .filter(
-            ([value]) => !walking || ["reset", "left", "right"].includes(value),
-          )
-          .map(([value, label]) => (
-            <Button
-              key={value}
-              variant="outline"
-              disabled={Boolean(error)}
-              onClick={() => {
-                if (value === "reset") setJoystickReset((v) => v + 1);
-                action.current?.(value);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
+        <details>
+          <summary className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-3 text-sm font-semibold">
+            Камера
+          </summary>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {(
+              [
+                ["reset", "Начальный ракурс"],
+                ["top", "Сверху"],
+                ["left", "Повернуть влево"],
+                ["right", "Повернуть вправо"],
+                ["in", "Приблизить"],
+                ["out", "Отдалить"],
+              ] as const
+            )
+              .filter(
+                ([value]) =>
+                  !walking || ["reset", "left", "right"].includes(value),
+              )
+              .map(([value, label]) => (
+                <Button
+                  key={value}
+                  variant="outline"
+                  disabled={Boolean(error)}
+                  onClick={() => {
+                    if (value === "reset") setJoystickReset((v) => v + 1);
+                    action.current?.(value);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+          </div>
+        </details>
         {walking && !materialInteraction?.enabled && !touchControls && (
           <Button
             variant="outline"
@@ -735,154 +849,173 @@ export function ApartmentScene({
             {pointerLocked ? "Освободить мышь · Esc" : "Захватить мышь · L"}
           </Button>
         )}
-        {materialToolbar}
-      </div>
-      {walking && !materialInteraction?.enabled && !touchControls && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {pointerLocked
-            ? "Мышь захвачена: движение — WASD, спринт — Shift, освободить — Esc или L."
-            : lockHint ||
-              "Нажмите на сцену для захвата мыши. L — захватить/освободить; Esc — освободить."}
-        </p>
-      )}
-      <div className="relative overflow-hidden rounded-xl border bg-card group-data-[expanded=true]/viewer:min-h-48 group-data-[expanded=true]/viewer:flex-1 group-data-[expanded=true]/viewer:shrink-0">
-        <div
-          ref={host}
-          className="h-[60vh] min-h-80 max-h-[700px] w-full group-data-[expanded=true]/viewer:absolute group-data-[expanded=true]/viewer:inset-0 group-data-[expanded=true]/viewer:h-full group-data-[expanded=true]/viewer:min-h-0 group-data-[expanded=true]/viewer:max-h-none"
-        />
-        {walking &&
-          !materialInteraction?.enabled &&
-          !touchControls &&
-          !error && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-background/70"
-            />
-          )}
-        {walking && !materialInteraction?.enabled && doorHint && !error && (
-          <div className="absolute right-4 top-1/2 z-20 max-w-[65%] -translate-y-1/2 space-y-2 rounded-lg border bg-card/95 p-3">
-            <p className="text-sm">
-              {doorHint.type === "entrance"
-                ? "Входная дверь"
-                : doorHint.type === "double"
-                  ? "Двустворчатая дверь"
-                  : "Межкомнатная дверь"}
-            </p>
-            <Button
-              className="touch-none"
-              onClick={() => doorAction.current?.()}
+        <div onClick={() => setMenuOpen(false)}>{furnitureToolbar}</div>
+        {(materialToolbar || workspaceToolbar) && (
+          <details>
+            <summary className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-3 text-sm font-semibold">
+              Действия
+            </summary>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {materialToolbar}
+              {workspaceToolbar}
+            </div>
+          </details>
+        )}
+        {walking && !materialInteraction?.enabled && touchControls && (
+          <details className="rounded-lg border p-3">
+            <summary className="cursor-pointer text-sm">
+              Кнопки движения — альтернатива джойстику
+            </summary>
+            <div
+              className="mt-3 flex flex-wrap gap-2"
+              role="group"
+              aria-label="Движение в квартире"
             >
-              {doorHint.open ? "Закрыть дверь" : "Открыть дверь"}
-              {!touchControls ? " · E" : ""}
-            </Button>
-            {doorHint.paused && (
-              <p role="status" className="max-w-48 text-sm">
-                Отойдите от полотна, чтобы дверь могла двигаться.
-              </p>
-            )}
-          </div>
+              {(
+                [
+                  ["forward", "Вперёд"],
+                  ["back", "Назад"],
+                  ["left", "Шаг влево"],
+                  ["right", "Шаг вправо"],
+                ] as const
+              ).map(([direction, label]) => (
+                <Button
+                  key={direction}
+                  variant="outline"
+                  disabled={Boolean(error)}
+                  onPointerDown={(e) => {
+                    if (e.isPrimary && e.button === 0) {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      held.current.add(direction);
+                    }
+                  }}
+                  onPointerUp={() => held.current.delete(direction)}
+                  onPointerCancel={() => held.current.delete(direction)}
+                  onLostPointerCapture={() => held.current.delete(direction)}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      held.current.add(direction);
+                    }
+                  }}
+                  onKeyUp={() => held.current.delete(direction)}
+                  onBlur={() => held.current.delete(direction)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </details>
         )}
-        {walking &&
-          !materialInteraction?.enabled &&
-          touchControls &&
-          !error && (
-            <>
-              <Button
-                aria-pressed={touchSprint}
-                aria-label="Спринт ×1,5"
-                className="absolute bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] left-6 z-10 touch-none select-none"
-                variant={touchSprint ? "default" : "outline"}
-                onClick={() => {
-                  const enabled = !touchSprint;
-                  if (enabled) sprint.current.add("touch");
-                  else sprint.current.delete("touch");
-                  setTouchSprint(enabled);
-                }}
-              >
-                Спринт ×1,5 {touchSprint ? "вкл." : ""}
-              </Button>
-              <TouchJoystick
-                key={`${resolvedTheme}-${retry}-${joystickReset}`}
-                onChange={updateStick}
-              />
-              <p
-                aria-hidden="true"
-                className="pointer-events-none absolute bottom-6 right-4 max-w-[40%] rounded bg-card/80 px-3 py-2 text-sm text-foreground"
-              >
-                Правая часть — поворот взгляда
-              </p>
-            </>
-          )}
-        {materialPanel}
-        {error && (
-          <div
-            role="alert"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"
+        {walking && touchControls && (
+          <Button
+            aria-pressed={touchSprint}
+            aria-label="Спринт ×1,5"
+            className="touch-none select-none"
+            variant={touchSprint ? "default" : "outline"}
+            onClick={() => {
+              const enabled = !touchSprint;
+              if (enabled) sprint.current.add("touch");
+              else sprint.current.delete("touch");
+              setTouchSprint(enabled);
+            }}
           >
-            <p>{error}</p>
-            <Button onClick={retryScene}>Повторить запуск сцены</Button>
-          </div>
+            Спринт ×1,5 {touchSprint ? "вкл." : ""}
+          </Button>
         )}
-      </div>
-      {walking && !materialInteraction?.enabled && touchControls && (
-        <details className="rounded-lg border p-3">
-          <summary className="cursor-pointer text-sm">
-            Кнопки движения — альтернатива джойстику
+        <details className="w-full">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm">
+            Состояние и точность
           </summary>
-          <div
-            className="mt-3 flex flex-wrap gap-2"
-            role="group"
-            aria-label="Движение в квартире"
-          >
-            {(
-              [
-                ["forward", "Вперёд"],
-                ["back", "Назад"],
-                ["left", "Шаг влево"],
-                ["right", "Шаг вправо"],
-              ] as const
-            ).map(([direction, label]) => (
-              <Button
-                key={direction}
-                variant="outline"
-                disabled={Boolean(error)}
-                onPointerDown={(e) => {
-                  if (e.isPrimary && e.button === 0) {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    held.current.add(direction);
-                  }
-                }}
-                onPointerUp={() => held.current.delete(direction)}
-                onPointerCancel={() => held.current.delete(direction)}
-                onLostPointerCapture={() => held.current.delete(direction)}
-                onKeyDown={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    held.current.add(direction);
-                  }
-                }}
-                onKeyUp={() => held.current.delete(direction)}
-                onBlur={() => held.current.delete(direction)}
-              >
-                {label}
-              </Button>
-            ))}
+          <div className="space-y-2 text-sm">
+            {!workspaceAlert && workspaceStatus}
           </div>
         </details>
-      )}
-      <p className="text-sm text-muted-foreground">
-        {materialInteraction?.enabled
-          ? "Режим отделки: выбирайте поверхности нажатием, меняйте ракурс перетаскиванием. В осмотре WASD перемещает камеру после нажатия на 3D. «Завершить отделку» возвращает управление просмотром."
-          : walking
-            ? "На телефоне: левый джойстик — движение, перетаскивание правой части — взгляд. Оба пальца работают одновременно. На ПК: WASD или стрелки, мышь — взгляд, Shift — спринт ×1,5, Esc/L — освобождение курсора. На телефоне кнопка «Спринт ×1,5» включает и выключает ускорение. Высота взгляда 1,65 м. Камера не проходит сквозь стены."
-            : "Перетаскивайте сцену для вращения; колёсико или два пальца — масштаб. Нажмите на 3D и используйте WASD для перемещения камеры по горизонтали. Управление также доступно кнопками."}
-      </p>
-      {!materialInteraction?.enabled && (
-        <p className="text-sm text-muted-foreground">
-          Двери открываются на E при наведении вблизи; на телефоне — кнопкой
-          справа. Прогулка ограничена контуром пола.
+        {walking && lockHint && (
+          <p role="status" className="text-xs">
+            {lockHint}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {walking
+            ? "Слева — движение, справа — взгляд. ПК: WASD, мышь, Esc — курсор."
+            : "ПК: удерживайте ПКМ для камеры, WASD/QE — движение. Телефон: один палец вращает вид, два — перенос и масштаб."}
         </p>
+      </div>
+      {workspaceAlert && (
+        <div className="absolute left-3 right-3 top-16 z-20 max-h-[25dvh] overflow-auto rounded-lg border bg-card p-3 text-sm text-card-foreground">
+          {workspaceStatus}
+        </div>
       )}
+      <div
+        className="absolute inset-0"
+        onPointerDownCapture={() => setMenuOpen(false)}
+      >
+        <div className="absolute inset-0 overflow-hidden bg-card">
+          <div ref={host} className="absolute inset-0 h-full w-full" />
+          {walking &&
+            !materialInteraction?.enabled &&
+            !touchControls &&
+            !error && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-background/70"
+              />
+            )}
+          {walking && !materialInteraction?.enabled && doorHint && !error && (
+            <div className="absolute right-4 top-1/2 z-20 max-w-[65%] -translate-y-1/2 space-y-2 rounded-lg border bg-card/95 p-3">
+              <p className="text-sm">
+                {doorHint.type === "entrance"
+                  ? "Входная дверь"
+                  : doorHint.type === "double"
+                    ? "Двустворчатая дверь"
+                    : "Межкомнатная дверь"}
+              </p>
+              <Button
+                className="touch-none"
+                onClick={() => doorAction.current?.()}
+              >
+                {doorHint.open ? "Закрыть дверь" : "Открыть дверь"}
+                {!touchControls ? " · E" : ""}
+              </Button>
+              {doorHint.paused && (
+                <p role="status" className="max-w-48 text-sm">
+                  Отойдите от полотна, чтобы дверь могла двигаться.
+                </p>
+              )}
+            </div>
+          )}
+          {walking &&
+            !materialInteraction?.enabled &&
+            touchControls &&
+            !error && (
+              <>
+                <TouchJoystick
+                  key={`${resolvedTheme}-${retry}-${joystickReset}`}
+                  onChange={updateStick}
+                />
+              </>
+            )}
+          {materialPanel}
+          {error && (
+            <div
+              role="alert"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-card p-5 text-center"
+            >
+              <p>{error}</p>
+              <Button onClick={retryScene}>Повторить запуск сцены</Button>
+            </div>
+          )}
+        </div>
+        {furniturePanel && (
+          <aside
+            aria-label="Панель мебели"
+            className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 max-h-[45dvh] overflow-y-auto rounded-lg md:left-auto md:max-h-[70dvh] md:w-80"
+          >
+            {furniturePanel}
+          </aside>
+        )}
+      </div>
     </ViewerFrame>
   );
 }

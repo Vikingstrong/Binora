@@ -1,3 +1,5 @@
+import { parseFurniture, furniturePlacementCheck, type PlanFurniture } from "./furniture.ts";
+export * from "./furniture.ts";
 import { parseRooms, type PlanRoom } from "./rooms.ts";
 export * from "./rooms.ts";
 import {
@@ -56,6 +58,7 @@ export interface PlanWall {
 }
 export interface FloorPlanGeometry {
   readonly rooms?: readonly PlanRoom[];
+  readonly furniture?: readonly PlanFurniture[];
   readonly materials?: PlanMaterials;
   readonly version: 1;
   readonly units: "m";
@@ -177,6 +180,7 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
     "viewer",
     "floor",
     "rooms",
+    "furniture",
     "materials",
   ]);
   if (root.version !== 1) fail("$.version", "поддерживается только версия 1");
@@ -559,12 +563,21 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
     ...(viewer ? { viewer } : {}),
     ...(floor ? { floor } : {}),
   };
-  return root.rooms === undefined
-    ? result
+  const withFurniture = root.furniture === undefined ? result : { ...result, furniture: parseFurniture(root.furniture) };
+  const complete = root.rooms === undefined
+    ? withFurniture
     : {
-        ...result,
+        ...withFurniture,
         rooms: parseRooms(root.rooms, result, parseSurfaceMaterial),
       };
+  if (complete.furniture?.length) {
+    const check = furniturePlacementCheck(complete);
+    for (const f of complete.furniture) {
+      const issue = !f.review && check(f).error;
+      if (issue) fail("$.furniture", issue);
+    }
+  }
+  return complete;
 }
 
 /** Pure CPU calculation; creates no renderer, GPU resources, or database writes. */

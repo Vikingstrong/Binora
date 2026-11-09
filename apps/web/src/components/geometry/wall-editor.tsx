@@ -21,6 +21,7 @@ import {
 } from "@binora/geometry/editor";
 import { calibrationMarkers, planScaleCommands } from "./plan-scale";
 import { LengthUnitProvider, useLengthUnit } from "./length-unit";
+import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -32,6 +33,7 @@ import { DimensionsNotice } from "@/components/viewer/dimensions-notice";
 import { ApartmentScene } from "@/components/viewer/apartment-scene";
 import { usePlanNavigation } from "./use-plan-navigation";
 import { useDoorTool } from "./door-tool";
+import { useFurnitureTool } from "@/components/furniture/use-furniture-tool";
 import { useRoomsTool } from "./use-rooms-tool";
 import { useFloorTool } from "./use-floor-tool";
 import { WindowFields } from "./window-fields";
@@ -39,7 +41,6 @@ import { DoorFields } from "./door-fields";
 import { pointDeletion } from "./delete-point";
 import { saveEditor } from "./save-editor";
 import { ViewerFrame } from "@/components/viewer/viewer-frame";
-import { WallPreview } from "./wall-preview";
 import { surfaceGeometryKey } from "./surface-materials";
 import { MaterialInspector } from "./material-inspector";
 import type { MaterialTarget } from "./material-target";
@@ -47,6 +48,7 @@ import { MaterialPanel, type MaterialPreview } from "./material-panel";
 
 type XY = { x: number; z: number };
 type Tool =
+  | "furniture"
   | "room"
   | "floor"
   | "draw"
@@ -186,15 +188,13 @@ function EditorContent({
   const [materialPreview, setMaterialPreview] = useState<MaterialPreview>(null);
   const displayGeometry =
     materialPreview?.source === geometry ? materialPreview.geometry : geometry;
-  const [previewMode, setPreviewMode] = useState<"overview" | "walk">(
-    "overview",
-  );
   const [layers, setLayers] = useState({
     image: true,
     walls: true,
     doors: true,
     windows: true,
     floor: true,
+    furniture: true,
     rooms: true,
     roomLabels: true,
   });
@@ -289,6 +289,13 @@ function EditorContent({
       select: () => setSelected(null),
       scale: applyRoomScale,
     },
+  );
+  const furnitureTool = useFurnitureTool(
+    geometry,
+    tool === "furniture",
+    (items) => commit([{ type: "setFurniture", furniture: items }], true),
+    layers.furniture,
+    preview,
   );
   const current = draft ?? geometry;
   const floor = useMemo(() => generateFloorRectangle(geometry), [geometry]);
@@ -420,6 +427,7 @@ function EditorContent({
         )
           return;
         event.preventDefault();
+        if (tool === "furniture") return;
         if (tool === "room") {
           roomsTool.deleteSelected();
           return;
@@ -550,6 +558,7 @@ function EditorContent({
       floorTool.dragging() ||
       floorTool.pending() ||
       roomsTool.pending() ||
+      furnitureTool.pending ||
       doorTool.dragging() ||
       windowTool.dragging()
     )
@@ -599,6 +608,13 @@ function EditorContent({
     }
   }
   function commit(commands: EditorCommand[], roomAction = false) {
+    if (
+      furnitureTool.pending &&
+      !commands.every((c) => c.type === "setFurniture")
+    ) {
+      setError("Сначала подтвердите или отмените размещение мебели.");
+      return false;
+    }
     if (roomsTool.pending() && !roomAction) {
       setError("Сначала сохраните или отмените контур комнаты.");
       return false;
@@ -668,6 +684,7 @@ function EditorContent({
     return m ? 12 / Math.hypot(m.a, m.b) : 0.1;
   }
   function changeTool(next: Tool) {
+    furnitureTool.cancel();
     doorTool.cancel();
     windowTool.cancel();
     floorTool.cancel();
@@ -687,7 +704,9 @@ function EditorContent({
       const commands = planScaleCommands(editor.geometry, ratio, origin);
       const plan = applyCommands(editor.geometry, commands);
       checkDisplayBounds(plan);
-      const next = underlay ? { ...underlay, scale: underlay.scale * ratio } : null;
+      const next = underlay
+        ? { ...underlay, scale: underlay.scale * ratio }
+        : null;
       if (
         next &&
         (next.width * next.scale > 10000 || next.height * next.scale > 10000)
@@ -699,10 +718,15 @@ function EditorContent({
       setGeometry(editor.execute(commands));
       setUnderlay(next);
       if (underlay && next)
-        setCalibration(calibrationMarkers(calibration.map(p => ({
-          x: (p.x - underlay.x) / underlay.scale,
-          z: (p.z - underlay.z) / underlay.scale,
-        })), next));
+        setCalibration(
+          calibrationMarkers(
+            calibration.map((p) => ({
+              x: (p.x - underlay.x) / underlay.scale,
+              z: (p.z - underlay.z) / underlay.scale,
+            })),
+            next,
+          ),
+        );
       fit(plan, next);
       setError(null);
       return true;
@@ -724,6 +748,10 @@ function EditorContent({
     });
   }
   function clickPlan(point: XY) {
+    if (tool === "furniture") {
+      furnitureTool.position(point);
+      return;
+    }
     if (tool === "room") {
       roomsTool.click(point);
       return;
@@ -848,6 +876,11 @@ function EditorContent({
     return true;
   }
   function move(event: PointerEvent<SVGSVGElement>) {
+    if (tool === "furniture" && furnitureTool.pending && event.buttons === 1) {
+      const p = position(event);
+      if (p) furnitureTool.move2d(p);
+      return;
+    }
     if (roomsTool.move(event)) return;
     if (floorTool.move(event)) return;
     if ((tool === "draw" || tool === "floor") && !drag.current) {
@@ -1051,6 +1084,10 @@ function EditorContent({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function history(redo = false) {
+    if (furnitureTool.pending) {
+      furnitureTool.cancel();
+      return;
+    }
     if (roomsTool.history(redo)) return;
     const source = redo ? future : past,
       destination = redo ? past : future,
@@ -1071,9 +1108,17 @@ function EditorContent({
     setStart(null);
     setDraft(null);
     setSelected(null);
-    setCalibration(underlay && next.underlay && underlay.src === next.underlay.src
-      ? calibrationMarkers(calibration.map(p => ({x: (p.x-underlay.x)/underlay.scale, z: (p.z-underlay.z)/underlay.scale})), next.underlay)
-      : []);
+    setCalibration(
+      underlay && next.underlay && underlay.src === next.underlay.src
+        ? calibrationMarkers(
+            calibration.map((p) => ({
+              x: (p.x - underlay.x) / underlay.scale,
+              z: (p.z - underlay.z) / underlay.scale,
+            })),
+            next.underlay,
+          )
+        : [],
+    );
     setError(null);
   }
 
@@ -1097,6 +1142,7 @@ function EditorContent({
       variant={materialEditing ? "default" : "outline"}
       aria-pressed={materialEditing}
       onClick={() => {
+        if (!materialEditing && tool === "furniture") changeTool("select");
         setMaterialEditing((value) => !value);
         setPickedSurface(null);
         setMaterialPreview(null);
@@ -1104,6 +1150,59 @@ function EditorContent({
     >
       {materialEditing ? "Завершить отделку" : "Материалы в 3D"}
     </Button>
+  );
+  const conflictPanel = conflict && (
+    <section
+      role="alert"
+      className="space-y-3 rounded-lg border border-destructive bg-card p-4"
+    >
+      <h2 className="font-semibold">На сервере другая версия планировки</h2>
+      <p>
+        Локальные изменения не потеряны. Ваша ревизия {revision}, серверная —{" "}
+        {conflict.revision}. На сервере стен:{" "}
+        {conflict.geometry?.walls.length ?? 0}; вершин пола:{" "}
+        {conflict.geometry?.floor?.outline.length ?? 0}.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Сначала скачайте свой JSON. Замена применит текущую локальную геометрию
+        и калибровку вместо серверных. Если кто-то снова сохранит проект, замена
+        будет заблокирована.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={download}>
+          Скачать мой JSON
+        </Button>
+        <Button
+          disabled={saving || floorTool.pending() || roomsTool.pending()}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Заменить серверную ревизию ${conflict.revision} текущей локальной геометрией и калибровкой? Чужие изменения этой версии будут перезаписаны.`,
+              )
+            )
+              void saveProject(conflict.revision);
+          }}
+        >
+          Заменить серверную версию моей
+        </Button>
+        {onReload && (
+          <Button
+            variant="outline"
+            disabled={saving}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Открыть серверную версию? Локальные изменения будут заменены. Сначала скачайте свой JSON.",
+                )
+              )
+                onReload(conflict);
+            }}
+          >
+            Открыть серверную версию
+          </Button>
+        )}
+      </div>
+    </section>
   );
   return (
     <>
@@ -1138,6 +1237,7 @@ function EditorContent({
                   Boolean(draft) ||
                   floorTool.pending() ||
                   roomsTool.pending() ||
+                  furnitureTool.pending ||
                   Boolean(conflict)
                 }
                 onClick={() => void saveProject()}
@@ -1155,63 +1255,7 @@ function EditorContent({
               </p>
             </div>
           )}
-          {conflict && (
-            <section
-              role="alert"
-              className="space-y-3 rounded-lg border border-destructive bg-card p-4"
-            >
-              <h2 className="font-semibold">
-                На сервере другая версия планировки
-              </h2>
-              <p>
-                Локальные изменения не потеряны. Ваша ревизия {revision},
-                серверная — {conflict.revision}. На сервере стен:{" "}
-                {conflict.geometry?.walls.length ?? 0}; вершин пола:{" "}
-                {conflict.geometry?.floor?.outline.length ?? 0}.
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Сначала скачайте свой JSON. Замена применит текущую локальную
-                геометрию и калибровку вместо серверных. Если кто-то снова
-                сохранит проект, замена будет заблокирована.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={download}>
-                  Скачать мой JSON
-                </Button>
-                <Button
-                  disabled={
-                    saving || floorTool.pending() || roomsTool.pending()
-                  }
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Заменить серверную ревизию ${conflict.revision} текущей локальной геометрией и калибровкой? Чужие изменения этой версии будут перезаписаны.`,
-                      )
-                    )
-                      void saveProject(conflict.revision);
-                  }}
-                >
-                  Заменить серверную версию моей
-                </Button>
-                {onReload && (
-                  <Button
-                    variant="outline"
-                    disabled={saving}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Открыть серверную версию? Локальные изменения будут заменены. Сначала скачайте свой JSON.",
-                        )
-                      )
-                        onReload(conflict);
-                    }}
-                  >
-                    Открыть серверную версию
-                  </Button>
-                )}
-              </div>
-            </section>
-          )}
+          {conflictPanel}
           <section className="space-y-3 rounded-xl border bg-card p-4">
             <h2 className="font-semibold">Первый вход клиента в 3D</h2>
             <label className="block text-sm">
@@ -1374,6 +1418,17 @@ function EditorContent({
               Оконный проём
             </Button>
             <Button
+              variant={tool === "furniture" ? "default" : "outline"}
+              aria-pressed={tool === "furniture"}
+              onClick={() => {
+                changeTool("furniture");
+                setMaterialEditing(false);
+                setSelected(null);
+              }}
+            >
+              Мебель
+            </Button>
+            <Button
               aria-pressed={tool === "room"}
               variant={tool === "room" ? "default" : "outline"}
               onClick={() => {
@@ -1401,7 +1456,9 @@ function EditorContent({
             </Button>
             <Button
               variant="outline"
-              disabled={roomsTool.pending() ? !roomsTool.canUndo : !past.current.length}
+              disabled={
+                roomsTool.pending() ? !roomsTool.canUndo : !past.current.length
+              }
               title="Отменить — Ctrl+Z"
               onClick={() => history()}
             >
@@ -1409,7 +1466,11 @@ function EditorContent({
             </Button>
             <Button
               variant="outline"
-              disabled={roomsTool.pending() ? !roomsTool.canRedo : !future.current.length}
+              disabled={
+                roomsTool.pending()
+                  ? !roomsTool.canRedo
+                  : !future.current.length
+              }
               title="Повторить — Ctrl+Shift+Z"
               onClick={() => history(true)}
             >
@@ -1564,13 +1625,20 @@ function EditorContent({
           {tool === "scale" && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
               <p className="text-sm">
-                Есть площади комнат на чертеже? Можно подобрать общий масштаб по ним.
+                Есть площади комнат на чертеже? Можно подобрать общий масштаб по
+                ним.
               </p>
-              <Button variant="outline" disabled={!geometry.rooms?.length} onClick={() => {
-                changeTool("room");
-                setLayers(old => ({ ...old, rooms: true }));
-                roomsTool.openCalibration();
-              }}>По площадям комнат</Button>
+              <Button
+                variant="outline"
+                disabled={!geometry.rooms?.length}
+                onClick={() => {
+                  changeTool("room");
+                  setLayers((old) => ({ ...old, rooms: true }));
+                  roomsTool.openCalibration();
+                }}
+              >
+                По площадям комнат
+              </Button>
             </div>
           )}
           {tool === "scale" && (
@@ -1629,9 +1697,10 @@ function EditorContent({
               <p className="w-full text-sm">
                 Нажмите на два конца отрезка с известной длиной (
                 {calibration.length}/2). Можно повторно исправить масштаб без
-                удаления стен. После применения обе точки сохраняются: меняйте известную длину и применяйте масштаб повторно. Изображение должно быть без перспективных
-                искажений. Можно ввести пиксельные координаты вручную. Изменение
-                можно отменить кнопкой «Отменить».
+                удаления стен. После применения обе точки сохраняются: меняйте
+                известную длину и применяйте масштаб повторно. Изображение
+                должно быть без перспективных искажений. Можно ввести пиксельные
+                координаты вручную. Изменение можно отменить кнопкой «Отменить».
               </p>
               <fieldset
                 key={JSON.stringify(calibration)}
@@ -1823,13 +1892,17 @@ function EditorContent({
                 ["floor", "Пол"],
                 ["rooms", "Комнаты"],
                 ["roomLabels", "Названия и площади"],
+                ["furniture", "Мебель"],
               ] as const
             ).map(([key, label]) => (
               <label key={key} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={layers[key]}
-                  disabled={key === "rooms" && tool === "room"}
+                  disabled={
+                    (key === "rooms" && tool === "room") ||
+                    (key === "furniture" && tool === "furniture")
+                  }
                   onChange={(e) =>
                     setLayers((old) => ({ ...old, [key]: e.target.checked }))
                   }
@@ -1905,37 +1978,79 @@ function EditorContent({
             );
           })}
           <div className="relative space-y-2">
-          <svg
-            ref={board}
-            viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`}
-            onPointerDownCapture={navigation.down}
-            onPointerMoveCapture={navigation.move}
-            onPointerUpCapture={navigation.up}
-            onAuxClick={(e) => {
-              if (e.button === 1) e.preventDefault();
-            }}
-            className={`h-[55vh] min-h-80 w-full touch-none rounded-xl border bg-card ${navigation.panning ? "cursor-grabbing" : tool === "underlay" ? "cursor-move" : ""}`}
-            aria-label="План: выберите инструмент и отметьте точки. Размеры доступны также в формах ниже."
-            role="application"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              navigation.key(e);
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                if (tool === "select") roomsTool.deselect();
-                if (tool === "room") {
-                  roomsTool.deselect();
-                  return;
+            <svg
+              ref={board}
+              viewBox={`${view.x} ${view.z} ${view.width} ${view.height}`}
+              onPointerDownCapture={navigation.down}
+              onPointerMoveCapture={navigation.move}
+              onPointerUpCapture={navigation.up}
+              onAuxClick={(e) => {
+                if (e.button === 1) e.preventDefault();
+              }}
+              className={`h-[55vh] min-h-80 w-full touch-none rounded-xl border bg-card ${navigation.panning ? "cursor-grabbing" : tool === "underlay" ? "cursor-move" : ""}`}
+              aria-label="План: выберите инструмент и отметьте точки. Размеры доступны также в формах ниже."
+              role="application"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                navigation.key(e);
+                if (e.key === "Escape") {
+                  if (tool === "furniture") furnitureTool.cancel();
+                  e.stopPropagation();
+                  if (tool === "select") roomsTool.deselect();
+                  if (tool === "room") {
+                    roomsTool.deselect();
+                    return;
+                  }
+                  if (
+                    !drag.current &&
+                    !underlayDrag.current &&
+                    !doorTool.dragging() &&
+                    !windowTool.dragging() &&
+                    !floorTool.dragging() &&
+                    !roomsTool.dragging()
+                  )
+                    setSelected(null);
+                  doorTool.cancel();
+                  windowTool.cancel();
+                  floorTool.cancel();
+                  roomsTool.cancel();
+                  cancelUnderlay();
+                  drag.current = null;
+                  setDraft(null);
+                  setError(null);
+                  setStart(null);
+                  setCalibration([]);
                 }
-                if (
-                  !drag.current &&
-                  !underlayDrag.current &&
-                  !doorTool.dragging() &&
-                  !windowTool.dragging() &&
-                  !floorTool.dragging() &&
-                  !roomsTool.dragging()
-                )
-                  setSelected(null);
+              }}
+              onPointerDown={(e) => {
+                if (!e.isPrimary || e.button !== 0) return;
+                e.currentTarget.focus({ preventScroll: true });
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if (tool === "underlay" && underlay) {
+                  const point = position(e);
+                  if (!point) return;
+                  const resize = (e.target as Element).hasAttribute(
+                    "data-underlay-resize",
+                  );
+                  underlayDrag.current = {
+                    pointer: e.pointerId,
+                    kind: resize ? "resize" : "move",
+                    point,
+                    original: underlay,
+                    view,
+                    screen: { x: e.clientX, z: e.clientY },
+                  };
+                }
+              }}
+              onPointerMove={move}
+              onPointerLeave={() => {
+                doorTool.leave();
+                windowTool.leave();
+              }}
+              onPointerUp={release}
+              onPointerCancel={() => {
+                if (tool === "furniture") furnitureTool.cancel();
+                navigation.cancel();
                 doorTool.cancel();
                 windowTool.cancel();
                 floorTool.cancel();
@@ -1943,383 +2058,353 @@ function EditorContent({
                 cancelUnderlay();
                 drag.current = null;
                 setDraft(null);
-                setError(null);
-                setStart(null);
-                setCalibration([]);
-              }
-            }}
-            onPointerDown={(e) => {
-              if (!e.isPrimary || e.button !== 0) return;
-              e.currentTarget.focus({ preventScroll: true });
-              e.currentTarget.setPointerCapture(e.pointerId);
-              if (tool === "underlay" && underlay) {
-                const point = position(e);
-                if (!point) return;
-                const resize = (e.target as Element).hasAttribute(
-                  "data-underlay-resize",
-                );
-                underlayDrag.current = {
-                  pointer: e.pointerId,
-                  kind: resize ? "resize" : "move",
-                  point,
-                  original: underlay,
-                  view,
-                  screen: { x: e.clientX, z: e.clientY },
-                };
-              }
-            }}
-            onPointerMove={move}
-            onPointerLeave={() => {
-              doorTool.leave();
-              windowTool.leave();
-            }}
-            onPointerUp={release}
-            onPointerCancel={() => {
-              navigation.cancel();
-              doorTool.cancel();
-              windowTool.cancel();
-              floorTool.cancel();
-              roomsTool.cancel();
-              cancelUnderlay();
-              drag.current = null;
-              setDraft(null);
-            }}
-            onLostPointerCapture={(e) => {
-              if (e.target !== e.currentTarget) return;
-              navigation.cancel();
-              if (doorTool.dragging()) doorTool.cancel();
-              if (windowTool.dragging()) windowTool.cancel();
-              if (floorTool.dragging()) floorTool.cancel();
-              if (roomsTool.dragging()) roomsTool.cancel();
-              cancelUnderlay();
-              drag.current = null;
-              setDraft(null);
-            }}
-          >
-            {layers.image && underlay && (
-              <image
-                href={underlay.src}
-                x={underlay.x}
-                y={underlay.z}
-                width={underlay.width * underlay.scale}
-                height={underlay.height * underlay.scale}
-                opacity="0.55"
-                pointerEvents="none"
-              />
-            )}
-            {tool !== "floor" && floorTool.overlay}
-            {tool !== "room" && roomsTool.overlay}
-            {layers.walls &&
-              current.walls.map((wall) => {
-                const a = current.points.find(
-                    (p) => p.id === wall.startPointId,
-                  )!,
-                  b = current.points.find((p) => p.id === wall.endPointId)!;
-                const length = Math.hypot(b.x - a.x, b.z - a.z);
-                const nx = (b.z - a.z) / length,
-                  nz = -(b.x - a.x) / length;
-                const label = `${(length * factor).toFixed(unit === "м" ? 2 : 0)} ${unit}`;
-                const font = view.width / 40;
-                const gap =
-                  (wall.thickness ?? current.defaults.thickness) / 2 +
-                  Math.abs(nx) * label.length * font * 0.36 +
-                  Math.abs(nz) * font * 0.8 +
-                  view.width / 150;
-                return (
-                  <g key={wall.id}>
-                    <line
-                      x1={a.x}
-                      y1={a.z}
-                      x2={b.x}
-                      y2={b.z}
-                      stroke={
-                        selected === wall.id ||
-                        (tool === "door" &&
-                          doorTool.candidate?.wallId === wall.id) ||
-                        (tool === "window" &&
-                          windowTool.candidate?.wallId === wall.id)
-                          ? "var(--editor-selection)"
-                          : "var(--foreground)"
-                      }
-                      strokeWidth={wall.thickness ?? current.defaults.thickness}
-                      strokeDasharray={
-                        wall.doors?.length || wall.windows?.length
-                          ? (() => {
-                              let cursor = 0;
-                              const parts: number[] = [];
-                              for (const d of [
-                                ...(wall.doors ?? []),
-                                ...(wall.windows ?? []),
-                              ].sort((a, b) => a.offset - b.offset)) {
-                                parts.push(d.offset - cursor, d.width);
-                                cursor = d.offset + d.width;
-                              }
-                              parts.push(
-                                Math.hypot(b.x - a.x, b.z - a.z) - cursor,
-                              );
-                              return parts.join(" ");
-                            })()
-                          : undefined
-                      }
-                      pointerEvents="none"
-                    />
-                    <line
-                      x1={a.x}
-                      y1={a.z}
-                      x2={b.x}
-                      y2={b.z}
-                      stroke="transparent"
-                      strokeWidth="24"
-                      vectorEffect="non-scaling-stroke"
-                      onPointerDown={(e) => {
-                        if (tool === "select") {
-                          e.stopPropagation();
-                          setSelected(wall.id);
-                        }
-                      }}
-                      onPointerUp={(e) => {
-                        if (tool === "select") e.stopPropagation();
-                      }}
-                    />
-                    <text
-                      x={(a.x + b.x) / 2 + nx * gap}
-                      y={(a.z + b.z) / 2 + nz * gap}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      stroke="var(--card)"
-                      strokeWidth={view.width / 220}
-                      paintOrder="stroke"
-                      strokeLinejoin="round"
-                      fontSize={view.width / 40}
-                      fill="var(--foreground)"
-                      pointerEvents="none"
-                    >
-                      {label}
-                    </text>
-                  </g>
-                );
-              })}
-            {layers.walls &&
-              current.points.map((point) => (
-                <circle
-                  key={point.id}
-                  cx={point.x}
-                  cy={point.z}
-                  r={view.width / 90}
-                  fill={
-                    selected === point.id ? "var(--primary)" : "var(--card)"
-                  }
-                  stroke={
-                    selected === point.id
-                      ? "var(--foreground)"
-                      : "var(--primary)"
-                  }
-                  strokeWidth={
-                    selected === point.id ? view.width / 220 : view.width / 450
-                  }
-                  onPointerDown={(e) => {
-                    if (tool !== "select" || !e.isPrimary || e.button !== 0)
-                      return;
-                    const grab = board.current && position(e);
-                    if (!grab) return;
-                    e.stopPropagation();
-                    e.preventDefault();
-                    board.current?.focus({ preventScroll: true });
-                    board.current?.setPointerCapture(e.pointerId);
-                    setSelected(point.id);
-                    setJoinTarget(null);
-                    drag.current = {
-                      id: point.id,
-                      pointer: e.pointerId,
-                      position: point,
-                      origin: point,
-                      grab,
-                      moved: false,
-                    };
-                  }}
-                />
-              ))}
-            {tool === "floor" && floorTool.overlay}
-            {tool === "room" && roomsTool.overlay}
-            {hoverPoint && current.points.find((p) => p.id === hoverPoint) && (
-              <circle
-                cx={current.points.find((p) => p.id === hoverPoint)!.x}
-                cy={current.points.find((p) => p.id === hoverPoint)!.z}
-                r={view.width / 55}
-                fill="none"
-                stroke="var(--editor-selection)"
-                strokeWidth={view.width / 250}
-                pointerEvents="none"
-              />
-            )}
-            {selectedPoint &&
-              joinTarget &&
-              geometry.points.find((p) => p.id === joinTarget) && (
-                <line
-                  x1={selectedPoint.x}
-                  y1={selectedPoint.z}
-                  x2={geometry.points.find((p) => p.id === joinTarget)!.x}
-                  y2={geometry.points.find((p) => p.id === joinTarget)!.z}
-                  stroke="var(--editor-selection)"
-                  strokeWidth={view.width / 300}
-                  strokeDasharray={`${view.width / 100} ${view.width / 150}`}
-                  pointerEvents="none"
-                />
-              )}
-            <g
-              pointerEvents={
-                tool === "floor" || tool === "room" ? "none" : undefined
-              }
+              }}
+              onLostPointerCapture={(e) => {
+                if (e.target !== e.currentTarget) return;
+                navigation.cancel();
+                if (doorTool.dragging()) doorTool.cancel();
+                if (windowTool.dragging()) windowTool.cancel();
+                if (floorTool.dragging()) floorTool.cancel();
+                if (roomsTool.dragging()) roomsTool.cancel();
+                cancelUnderlay();
+                drag.current = null;
+                setDraft(null);
+              }}
             >
-              {doorTool.overlay}
-              {windowTool.overlay}
-            </g>
-            {selectedWall &&
-              (() => {
-                const a = geometry.points.find(
-                    (p) => p.id === selectedWall.startPointId,
-                  )!,
-                  b = geometry.points.find(
-                    (p) => p.id === selectedWall.endPointId,
-                  )!,
-                  length = Math.hypot(b.x - a.x, b.z - a.z),
-                  nx = -(b.z - a.z) / length,
-                  nz = (b.x - a.x) / length,
-                  offset =
-                    (selectedWall.thickness ?? geometry.defaults.thickness) /
-                      2 +
-                    view.width / 20;
-                return (
-                  <g pointerEvents="none">
-                    {[1, -1].map((sign, i) => (
-                      <g key={i}>
-                        <circle
-                          cx={(a.x + b.x) / 2 + nx * offset * sign}
-                          cy={(a.z + b.z) / 2 + nz * offset * sign}
-                          r={view.width / 65}
-                          fill="var(--card)"
-                          stroke="var(--window-marker)"
-                          strokeWidth={view.width / 400}
-                        />
-                        <text
-                          x={(a.x + b.x) / 2 + nx * offset * sign}
-                          y={(a.z + b.z) / 2 + nz * offset * sign}
-                          dominantBaseline="central"
-                          textAnchor="middle"
-                          fontSize={view.width / 50}
-                          fill="var(--window-marker)"
-                        >
-                          {i + 1}
-                        </text>
-                      </g>
-                    ))}
-                  </g>
-                );
-              })()}
-            {spawn && (
-              <g pointerEvents="none">
-                <circle
-                  cx={spawn.x}
-                  cy={spawn.z}
-                  r={view.width / 100}
-                  fill="var(--primary)"
-                  stroke="var(--card)"
-                  strokeWidth={view.width / 400}
-                />
-                <line
-                  x1={spawn.x}
-                  y1={spawn.z}
-                  x2={spawn.x + (facing.x * view.width) / 28}
-                  y2={spawn.z + (facing.z * view.width) / 28}
-                  stroke="var(--primary)"
-                  strokeWidth={view.width / 300}
-                />
-                <polygon
-                  fill="var(--primary)"
-                  points={`${spawn.x + (facing.x * view.width) / 28},${spawn.z + (facing.z * view.width) / 28} ${spawn.x + (facing.x * view.width) / 48 - (facing.z * view.width) / 110},${spawn.z + (facing.z * view.width) / 48 + (facing.x * view.width) / 110} ${spawn.x + (facing.x * view.width) / 48 + (facing.z * view.width) / 110},${spawn.z + (facing.z * view.width) / 48 - (facing.x * view.width) / 110}`}
-                />
-                <text
-                  x={spawn.x + view.width / 65}
-                  y={spawn.z}
-                  fill="var(--primary)"
-                  fontSize={view.width / 65}
-                >
-                  Старт
-                </text>
-              </g>
-            )}
-            {tool === "underlay" && underlay && (
-              <g>
-                <rect
+              {layers.image && underlay && (
+                <image
+                  href={underlay.src}
                   x={underlay.x}
                   y={underlay.z}
                   width={underlay.width * underlay.scale}
                   height={underlay.height * underlay.scale}
-                  fill="none"
-                  stroke="var(--primary)"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
+                  opacity="0.55"
                   pointerEvents="none"
                 />
-                <rect
-                  data-underlay-resize="true"
-                  x={
-                    underlay.x +
-                    underlay.width * underlay.scale -
-                    view.width / 65
-                  }
-                  y={
-                    underlay.z +
-                    underlay.height * underlay.scale -
-                    view.width / 65
-                  }
-                  width={view.width / 32.5}
-                  height={view.width / 32.5}
-                  fill="var(--primary)"
-                  stroke="var(--card)"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                  className="cursor-nwse-resize"
-                  aria-label="Изменить размер подложки"
-                />
+              )}
+              {tool !== "floor" && floorTool.overlay}
+              {tool !== "room" && roomsTool.overlay}
+              {layers.walls &&
+                current.walls.map((wall) => {
+                  const a = current.points.find(
+                      (p) => p.id === wall.startPointId,
+                    )!,
+                    b = current.points.find((p) => p.id === wall.endPointId)!;
+                  const length = Math.hypot(b.x - a.x, b.z - a.z);
+                  const nx = (b.z - a.z) / length,
+                    nz = -(b.x - a.x) / length;
+                  const label = `${(length * factor).toFixed(unit === "м" ? 2 : 0)} ${unit}`;
+                  const font = view.width / 40;
+                  const gap =
+                    (wall.thickness ?? current.defaults.thickness) / 2 +
+                    Math.abs(nx) * label.length * font * 0.36 +
+                    Math.abs(nz) * font * 0.8 +
+                    view.width / 150;
+                  return (
+                    <g key={wall.id}>
+                      <line
+                        x1={a.x}
+                        y1={a.z}
+                        x2={b.x}
+                        y2={b.z}
+                        stroke={
+                          selected === wall.id ||
+                          (tool === "door" &&
+                            doorTool.candidate?.wallId === wall.id) ||
+                          (tool === "window" &&
+                            windowTool.candidate?.wallId === wall.id)
+                            ? "var(--editor-selection)"
+                            : "var(--foreground)"
+                        }
+                        strokeWidth={
+                          wall.thickness ?? current.defaults.thickness
+                        }
+                        strokeDasharray={
+                          wall.doors?.length || wall.windows?.length
+                            ? (() => {
+                                let cursor = 0;
+                                const parts: number[] = [];
+                                for (const d of [
+                                  ...(wall.doors ?? []),
+                                  ...(wall.windows ?? []),
+                                ].sort((a, b) => a.offset - b.offset)) {
+                                  parts.push(d.offset - cursor, d.width);
+                                  cursor = d.offset + d.width;
+                                }
+                                parts.push(
+                                  Math.hypot(b.x - a.x, b.z - a.z) - cursor,
+                                );
+                                return parts.join(" ");
+                              })()
+                            : undefined
+                        }
+                        pointerEvents="none"
+                      />
+                      <line
+                        x1={a.x}
+                        y1={a.z}
+                        x2={b.x}
+                        y2={b.z}
+                        stroke="transparent"
+                        strokeWidth="24"
+                        vectorEffect="non-scaling-stroke"
+                        onPointerDown={(e) => {
+                          if (tool === "select") {
+                            e.stopPropagation();
+                            setSelected(wall.id);
+                          }
+                        }}
+                        onPointerUp={(e) => {
+                          if (tool === "select") e.stopPropagation();
+                        }}
+                      />
+                      <text
+                        x={(a.x + b.x) / 2 + nx * gap}
+                        y={(a.z + b.z) / 2 + nz * gap}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        stroke="var(--card)"
+                        strokeWidth={view.width / 220}
+                        paintOrder="stroke"
+                        strokeLinejoin="round"
+                        fontSize={view.width / 40}
+                        fill="var(--foreground)"
+                        pointerEvents="none"
+                      >
+                        {label}
+                      </text>
+                    </g>
+                  );
+                })}
+              {layers.walls &&
+                current.points.map((point) => (
+                  <circle
+                    key={point.id}
+                    cx={point.x}
+                    cy={point.z}
+                    r={view.width / 90}
+                    fill={
+                      selected === point.id ? "var(--primary)" : "var(--card)"
+                    }
+                    stroke={
+                      selected === point.id
+                        ? "var(--foreground)"
+                        : "var(--primary)"
+                    }
+                    strokeWidth={
+                      selected === point.id
+                        ? view.width / 220
+                        : view.width / 450
+                    }
+                    onPointerDown={(e) => {
+                      if (tool !== "select" || !e.isPrimary || e.button !== 0)
+                        return;
+                      const grab = board.current && position(e);
+                      if (!grab) return;
+                      e.stopPropagation();
+                      e.preventDefault();
+                      board.current?.focus({ preventScroll: true });
+                      board.current?.setPointerCapture(e.pointerId);
+                      setSelected(point.id);
+                      setJoinTarget(null);
+                      drag.current = {
+                        id: point.id,
+                        pointer: e.pointerId,
+                        position: point,
+                        origin: point,
+                        grab,
+                        moved: false,
+                      };
+                    }}
+                  />
+                ))}
+              {tool === "floor" && floorTool.overlay}
+              {tool === "room" && roomsTool.overlay}
+              {hoverPoint &&
+                current.points.find((p) => p.id === hoverPoint) && (
+                  <circle
+                    cx={current.points.find((p) => p.id === hoverPoint)!.x}
+                    cy={current.points.find((p) => p.id === hoverPoint)!.z}
+                    r={view.width / 55}
+                    fill="none"
+                    stroke="var(--editor-selection)"
+                    strokeWidth={view.width / 250}
+                    pointerEvents="none"
+                  />
+                )}
+              {selectedPoint &&
+                joinTarget &&
+                geometry.points.find((p) => p.id === joinTarget) && (
+                  <line
+                    x1={selectedPoint.x}
+                    y1={selectedPoint.z}
+                    x2={geometry.points.find((p) => p.id === joinTarget)!.x}
+                    y2={geometry.points.find((p) => p.id === joinTarget)!.z}
+                    stroke="var(--editor-selection)"
+                    strokeWidth={view.width / 300}
+                    strokeDasharray={`${view.width / 100} ${view.width / 150}`}
+                    pointerEvents="none"
+                  />
+                )}
+              <g
+                pointerEvents={
+                  tool === "floor" || tool === "room" || tool === "furniture"
+                    ? "none"
+                    : undefined
+                }
+              >
+                {doorTool.overlay}
+                {windowTool.overlay}
               </g>
-            )}
-            {start && (
-              <circle
-                cx={start.x}
-                cy={start.z}
-                r={view.width / 70}
-                fill="none"
-                stroke="var(--primary)"
-                strokeWidth={view.width / 300}
-                pointerEvents="none"
-              />
-            )}
-            {tool === "scale" && calibration.map((point, index) => (
-              <circle
-                key={index}
-                cx={point.x}
-                cy={point.z}
-                r={view.width / 70}
-                fill="var(--primary)"
-                pointerEvents="none"
-              />
-            ))}
-            {tool === "scale" && calibration.length === 2 && (
-              <line
-                x1={calibration[0].x}
-                y1={calibration[0].z}
-                x2={calibration[1].x}
-                y2={calibration[1].z}
-                stroke="var(--primary)"
-                strokeWidth={view.width / 250}
-                pointerEvents="none"
-              />
-            )}
-            {roomsTool.dimensionOverlay}
-          </svg>
-          {roomsTool.quickPanel}
+              {selectedWall &&
+                (() => {
+                  const a = geometry.points.find(
+                      (p) => p.id === selectedWall.startPointId,
+                    )!,
+                    b = geometry.points.find(
+                      (p) => p.id === selectedWall.endPointId,
+                    )!,
+                    length = Math.hypot(b.x - a.x, b.z - a.z),
+                    nx = -(b.z - a.z) / length,
+                    nz = (b.x - a.x) / length,
+                    offset =
+                      (selectedWall.thickness ?? geometry.defaults.thickness) /
+                        2 +
+                      view.width / 20;
+                  return (
+                    <g pointerEvents="none">
+                      {[1, -1].map((sign, i) => (
+                        <g key={i}>
+                          <circle
+                            cx={(a.x + b.x) / 2 + nx * offset * sign}
+                            cy={(a.z + b.z) / 2 + nz * offset * sign}
+                            r={view.width / 65}
+                            fill="var(--card)"
+                            stroke="var(--window-marker)"
+                            strokeWidth={view.width / 400}
+                          />
+                          <text
+                            x={(a.x + b.x) / 2 + nx * offset * sign}
+                            y={(a.z + b.z) / 2 + nz * offset * sign}
+                            dominantBaseline="central"
+                            textAnchor="middle"
+                            fontSize={view.width / 50}
+                            fill="var(--window-marker)"
+                          >
+                            {i + 1}
+                          </text>
+                        </g>
+                      ))}
+                    </g>
+                  );
+                })()}
+              {spawn && (
+                <g pointerEvents="none">
+                  <circle
+                    cx={spawn.x}
+                    cy={spawn.z}
+                    r={view.width / 100}
+                    fill="var(--primary)"
+                    stroke="var(--card)"
+                    strokeWidth={view.width / 400}
+                  />
+                  <line
+                    x1={spawn.x}
+                    y1={spawn.z}
+                    x2={spawn.x + (facing.x * view.width) / 28}
+                    y2={spawn.z + (facing.z * view.width) / 28}
+                    stroke="var(--primary)"
+                    strokeWidth={view.width / 300}
+                  />
+                  <polygon
+                    fill="var(--primary)"
+                    points={`${spawn.x + (facing.x * view.width) / 28},${spawn.z + (facing.z * view.width) / 28} ${spawn.x + (facing.x * view.width) / 48 - (facing.z * view.width) / 110},${spawn.z + (facing.z * view.width) / 48 + (facing.x * view.width) / 110} ${spawn.x + (facing.x * view.width) / 48 + (facing.z * view.width) / 110},${spawn.z + (facing.z * view.width) / 48 - (facing.x * view.width) / 110}`}
+                  />
+                  <text
+                    x={spawn.x + view.width / 65}
+                    y={spawn.z}
+                    fill="var(--primary)"
+                    fontSize={view.width / 65}
+                  >
+                    Старт
+                  </text>
+                </g>
+              )}
+              {tool === "underlay" && underlay && (
+                <g>
+                  <rect
+                    x={underlay.x}
+                    y={underlay.z}
+                    width={underlay.width * underlay.scale}
+                    height={underlay.height * underlay.scale}
+                    fill="none"
+                    stroke="var(--primary)"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                  <rect
+                    data-underlay-resize="true"
+                    x={
+                      underlay.x +
+                      underlay.width * underlay.scale -
+                      view.width / 65
+                    }
+                    y={
+                      underlay.z +
+                      underlay.height * underlay.scale -
+                      view.width / 65
+                    }
+                    width={view.width / 32.5}
+                    height={view.width / 32.5}
+                    fill="var(--primary)"
+                    stroke="var(--card)"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                    className="cursor-nwse-resize"
+                    aria-label="Изменить размер подложки"
+                  />
+                </g>
+              )}
+              {start && (
+                <circle
+                  cx={start.x}
+                  cy={start.z}
+                  r={view.width / 70}
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth={view.width / 300}
+                  pointerEvents="none"
+                />
+              )}
+              {tool === "scale" &&
+                calibration.map((point, index) => (
+                  <circle
+                    key={index}
+                    cx={point.x}
+                    cy={point.z}
+                    r={view.width / 70}
+                    fill="var(--primary)"
+                    pointerEvents="none"
+                  />
+                ))}
+              {tool === "scale" && calibration.length === 2 && (
+                <line
+                  x1={calibration[0].x}
+                  y1={calibration[0].z}
+                  x2={calibration[1].x}
+                  y2={calibration[1].z}
+                  stroke="var(--primary)"
+                  strokeWidth={view.width / 250}
+                  pointerEvents="none"
+                />
+              )}
+              {roomsTool.dimensionOverlay}
+              {furnitureTool.overlay}
+            </svg>
+            {roomsTool.quickPanel}
           </div>
+          {tool === "furniture" && !preview && furnitureTool.panel}
           {roomsTool.controls}
           {roomsTool.feedback}
           {error && (
@@ -2335,21 +2420,23 @@ function EditorContent({
           <p className="text-sm text-muted-foreground">
             {tool === "room"
               ? "Обведите внутренние границы комнаты. Нажмите вершину для точного ввода; Escape снимает выбор точки, сохраняя контур."
-              : tool === "draw"
-                ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку."
-                : tool === "select"
-                  ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены."
-                  : tool === "underlay"
-                    ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения."
-                    : tool === "spawn"
-                      ? "Нажмите свободное место внутри квартиры, чтобы задать вход клиента."
-                      : tool === "window"
-                        ? "Нажмите на стену для добавления окна; тяните середину или края, подоконник задаётся в панели."
-                        : tool === "door"
-                          ? "Нажмите на линию стены для добавления двери. Тяните проём за середину, ширину — за края. A и Б — концы стены."
-                          : tool === "floor"
-                            ? "Обведите внешний периметр пола и замкните контур. Его вершины можно перемещать и редактировать в панели."
-                            : "Отметьте два конца известного отрезка."}{" "}
+              : tool === "furniture"
+                ? "Выберите предмет, укажите место на полу и подтвердите. Размеры мебели задаются в сантиметрах."
+                : tool === "draw"
+                  ? "Первое нажатие начинает стену, следующее завершает и продолжает цепочку. Обводите середину толщины стены. Escape или «Завершить линию» заканчивает цепочку."
+                  : tool === "select"
+                    ? "Выберите стену или потяните её точку. Общие точки двигают все связанные стены."
+                    : tool === "underlay"
+                      ? "Перемещайте план вместе с подложкой мышью. Нижний правый угол меняет только размер изображения."
+                      : tool === "spawn"
+                        ? "Нажмите свободное место внутри квартиры, чтобы задать вход клиента."
+                        : tool === "window"
+                          ? "Нажмите на стену для добавления окна; тяните середину или края, подоконник задаётся в панели."
+                          : tool === "door"
+                            ? "Нажмите на линию стены для добавления двери. Тяните проём за середину, ширину — за края. A и Б — концы стены."
+                            : tool === "floor"
+                              ? "Обведите внешний периметр пола и замкните контур. Его вершины можно перемещать и редактировать в панели."
+                              : "Отметьте два конца известного отрезка."}{" "}
             Все подписи длин — по средней линии.
           </p>
           {selectedPoint && (
@@ -2762,43 +2849,137 @@ function EditorContent({
           {preview ? "Скрыть 3D" : "Показать 3D"}
         </Button>
         {preview && (
-          <section className="space-y-3">
-            <div
-              role="group"
-              aria-label="Режим предпросмотра администратора"
-              className="flex flex-wrap gap-2"
-            >
+          <ApartmentScene
+            geometry={displayGeometry}
+            startExpanded
+            initialWalking={false}
+            onClose={() => setPreview(false)}
+            onLeaveFurniture={() => {
+              if (
+                furnitureTool.pending &&
+                !window.confirm(
+                  "Отменить незавершённую установку и перейти к прогулке?",
+                )
+              )
+                return false;
+              changeTool("select");
+              setMaterialEditing(false);
+              return true;
+            }}
+            furnitureInteraction={furnitureTool.interaction}
+            furniturePanel={tool === "furniture" && furnitureTool.panel}
+            furnitureToolbar={
               <Button
-                aria-pressed={previewMode === "overview"}
-                variant={previewMode === "overview" ? "default" : "outline"}
-                onClick={() => setPreviewMode("overview")}
+                variant={tool === "furniture" ? "default" : "outline"}
+                onClick={() => {
+                  if (
+                    furnitureTool.pending &&
+                    !window.confirm("Отменить незавершённую установку?")
+                  )
+                    return;
+                  changeTool(tool === "furniture" ? "select" : "furniture");
+                  setMaterialEditing(false);
+                }}
               >
-                Общий вид
+                Мебель
               </Button>
-              <Button
-                aria-pressed={previewMode === "walk"}
-                variant={previewMode === "walk" ? "default" : "outline"}
-                onClick={() => setPreviewMode("walk")}
-              >
-                От первого лица
-              </Button>
-            </div>
-            {previewMode === "overview" ? (
-              <WallPreview
-                geometry={displayGeometry}
-                materialInteraction={surfaceInteraction}
-                materialPanel={surfaceInspector}
-                materialToolbar={surfaceToolbar}
-              />
-            ) : (
-              <ApartmentScene
-                geometry={displayGeometry}
-                materialInteraction={surfaceInteraction}
-                materialPanel={surfaceInspector}
-                materialToolbar={surfaceToolbar}
-              />
-            )}
-          </section>
+            }
+            workspaceToolbar={
+              <>
+                <Button
+                  variant="outline"
+                  disabled={!past.current.length && !furnitureTool.pending}
+                  onClick={() => history(false)}
+                >
+                  Отменить
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!future.current.length || furnitureTool.pending}
+                  onClick={() => history(true)}
+                >
+                  Повторить
+                </Button>
+                {endpoint ? (
+                  <Button
+                    disabled={
+                      saving ||
+                      !dirty ||
+                      furnitureTool.pending ||
+                      Boolean(conflict)
+                    }
+                    onClick={() => void saveProject()}
+                  >
+                    {saving ? "Сохраняем…" : "Сохранить"}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={furnitureTool.pending}
+                    onClick={download}
+                  >
+                    Скачать JSON
+                  </Button>
+                )}
+              </>
+            }
+            quickSave={
+              endpoint && (
+                <Button
+                  className="pointer-events-auto"
+                  size="icon"
+                  variant="outline"
+                  aria-label={
+                    saving
+                      ? "Сохраняем…"
+                      : dirty
+                        ? "Сохранить изменения"
+                        : "Сохранено"
+                  }
+                  title={dirty ? "Сохранить изменения" : "Сохранено"}
+                  disabled={
+                    saving ||
+                    !dirty ||
+                    furnitureTool.pending ||
+                    Boolean(conflict)
+                  }
+                  onClick={() => void saveProject()}
+                >
+                  <Save aria-hidden="true" />
+                </Button>
+              )
+            }
+            workspaceAlert={Boolean(error || conflict)}
+            saveState={
+              saving
+                ? "Сохраняем…"
+                : dirty
+                  ? "Есть изменения"
+                  : endpoint
+                    ? "Сохранено"
+                    : "Локальный план"
+            }
+            workspaceStatus={
+              <>
+                {error && (
+                  <p role="alert" className="text-destructive">
+                    {error}
+                  </p>
+                )}
+                {conflictPanel}
+                <p role="status">
+                  {dirty ? "Есть несохранённые изменения." : savedMessage}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Размеры приблизительные. Перед покупкой мебели нужны замеры на
+                  месте.
+                </p>
+              </>
+            }
+            materialInteraction={surfaceInteraction}
+            materialPanel={surfaceInspector}
+            materialToolbar={surfaceToolbar}
+          />
         )}
       </div>
     </>

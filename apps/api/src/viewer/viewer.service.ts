@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { parseGeometry, type FloorPlanGeometry } from '@binora/geometry';
+import { parseGeometry, parseFurniture, reconcileFurniture, furniturePlacementCheck, type FloorPlanGeometry } from '@binora/geometry';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { furnitureInput } from './furniture.input.js';
 export const VIEW_ACCESS_MS = 168 * 60 * 60 * 1000;
 export function viewableGeometry(value: unknown, version: number | null): FloorPlanGeometry | null {
   if (version !== 1 || !value || typeof value !== 'object') return null;
@@ -21,7 +23,7 @@ export function viewableGeometry(value: unknown, version: number | null): FloorP
 export class ViewerService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
   private run<T>(actor: string, apartmentId: string, work: (tx: Prisma.TransactionClient, state: {
-    balance: number; now: Date; expiresAt: Date | null; geometry: FloorPlanGeometry | null; number: string;
+    sourcePlanId: string | null; sourceRevision: number; balance: number; now: Date; expiresAt: Date | null; geometry: FloorPlanGeometry | null; number: string;
   }) => Promise<T>) {
     return this.db.$transaction(async tx => {
       // Serialize all balance/grant operations for this user, including different apartments.
@@ -31,7 +33,7 @@ export class ViewerService {
       if (!user?.isActive) throw new UnauthorizedException();
       const apartment = await tx.apartment.findFirst({
         where: { id: apartmentId, publicationStatus: 'PUBLISHED', floor: { building: { project: { publicationStatus: 'PUBLISHED', developer: { publicationStatus: 'PUBLISHED' } } } } },
-        select: { number: true, floorPlan: { select: { geometry: true, geometryVersion: true } } },
+        select: { number: true, floorPlan: { select: { id: true, editorRevision: true, geometry: true, geometryVersion: true } } },
       });
       if (!apartment) throw new NotFoundException();
       const geometry = apartment.floorPlan ? viewableGeometry(apartment.floorPlan.geometry, apartment.floorPlan.geometryVersion) : null;
@@ -39,7 +41,7 @@ export class ViewerService {
       // Database clock after acquiring the lock; waiting never shortens a fresh 168h grant.
       const [clock] = await tx.$queryRaw<{ nowMs: number }[]>`SELECT (extract(epoch from clock_timestamp()) * 1000)::double precision AS "nowMs"`;
       if (!clock || !Number.isFinite(clock.nowMs)) throw new Error('Database clock unavailable');
-      return work(tx, { balance: user.viewBalance, now: new Date(clock.nowMs), expiresAt: grant?.expiresAt ?? null, geometry, number: apartment.number });
+      return work(tx, { balance: user.viewBalance, now: new Date(clock.nowMs), expiresAt: grant?.expiresAt ?? null, geometry, number: apartment.number, sourcePlanId: apartment.floorPlan?.id ?? null, sourceRevision: apartment.floorPlan?.editorRevision ?? 0 });
     }, { timeout: 15000 });
   }
   status(actor: string, apartmentId: string) {
@@ -66,7 +68,37 @@ export class ViewerService {
     return this.run(actor, apartmentId, async (_tx, state) => {
       if (!state.expiresAt || state.expiresAt <= state.now) throw new ForbiddenException({ code: 'VIEW_ACCESS_REQUIRED' });
       if (!state.geometry) throw new ConflictException({ code: 'VIEW_GEOMETRY_UNAVAILABLE' });
-      return { apartmentId, number: state.number, expiresAt: state.expiresAt.toISOString(), geometry: state.geometry };
+      return { apartmentId, number: state.number, expiresAt: state.expiresAt.toISOString(), geometry: state.geometry, sourcePlanId:state.sourcePlanId, sourceRevision:state.sourceRevision };
     });
   }
+  async furniture(actor: string, apartmentId: string, raw?: unknown) {
+    const input = raw === undefined ? undefined : furnitureInput(raw);
+    return this.run(actor, apartmentId, async (tx, state) => {
+      if (!state.expiresAt || state.expiresAt <= state.now) throw new ForbiddenException({code:'VIEW_ACCESS_REQUIRED'});
+      if (!state.geometry || !state.sourcePlanId) throw new ConflictException({code:'VIEW_GEOMETRY_UNAVAILABLE'});
+      if (input) {
+        await tx.$queryRaw`SELECT "id" FROM "FloorPlan" WHERE "id" = ${state.sourcePlanId}::uuid FOR SHARE`;
+        const latest = await tx.floorPlan.findUnique({where:{id:state.sourcePlanId},select:{editorRevision:true}});
+        if (input.sourcePlanId !== state.sourcePlanId || latest?.editorRevision !== input.sourceRevision || latest.editorRevision !== state.sourceRevision)
+          throw new ConflictException({code:'FURNITURE_SOURCE_CHANGED'});
+      }
+      const where={userId_apartmentId:{userId:actor,apartmentId}};
+      const saved=await tx.apartmentFurniture.findUnique({where});
+      if (input) {
+        if (input.revision !== (saved?.revision ?? 0)) throw new ConflictException({code:'FURNITURE_CONFLICT'});
+        const check=furniturePlacementCheck(state.geometry);
+        for(const f of input.furniture) if(!f.review && check(f).error) throw new BadRequestException({code:'INVALID_FURNITURE_POSITION'});
+        if (!saved || !isDeepStrictEqual(saved.furniture,input.furniture) || saved.sourcePlanId!==input.sourcePlanId || saved.sourceRevision!==input.sourceRevision) {
+          if (saved && saved.revision>=2147483646) throw new ConflictException({code:'FURNITURE_REVISION_LIMIT'});
+          const data={furniture:input.furniture as unknown as Prisma.InputJsonValue,sourcePlanId:input.sourcePlanId,sourceRevision:input.sourceRevision};
+          await tx.apartmentFurniture.upsert({where,create:{userId:actor,apartmentId,...data},update:{...data,revision:{increment:1}}});
+        }
+      }
+      const result=input ? await tx.apartmentFurniture.findUnique({where}) : saved;
+      const furniture=result ? reconcileFurniture({...state.geometry,furniture:parseFurniture(result.furniture)}) : [...state.geometry.furniture??[]];
+      return {revision:result?.revision??0,sourcePlanId:state.sourcePlanId,sourceRevision:state.sourceRevision,
+        personal:!!result,sourceChanged:!!result && (result.sourcePlanId!==state.sourcePlanId||result.sourceRevision!==state.sourceRevision),furniture};
+    });
+  }
+
 }

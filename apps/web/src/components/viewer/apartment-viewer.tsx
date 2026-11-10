@@ -1,4 +1,5 @@
 "use client";
+import type { ViewerSetting } from "./courtyard";
 import { DimensionsNotice } from "./dimensions-notice";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -8,7 +9,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
 const PersonalFurnitureScene = dynamic(() => import("@/components/furniture/personal-furniture-scene").then(m => m.PersonalFurnitureScene), {ssr:false,loading:()=> <p role="status">Подготовка 3D и мебели…</p>});
 type Access = { apartmentId: string; available: boolean;  };
-type Scene = { sourcePlanId:string; sourceRevision:number; geometry: FloorPlanGeometry; number: string };
+type Scene = { setting: ViewerSetting; sourcePlanId:string; sourceRevision:number; geometry: FloorPlanGeometry; number: string };
 class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 async function viewerRequest(id: string, action: string, signal?: AbortSignal) {
   const post = action === "unlock";
@@ -53,7 +54,7 @@ export function ApartmentViewer({ apartmentId }: { apartmentId: string }) {
     try {
       const result = await viewerRequest(apartmentId, "geometry");
       const geometry = parseGeometry(result.geometry);
-      if (generation === session.current) { setScene({ geometry, sourcePlanId:result.sourcePlanId,sourceRevision:result.sourceRevision, number: result.number }); }
+      if (generation === session.current) { setScene({ setting: result.setting, geometry, sourcePlanId:result.sourcePlanId,sourceRevision:result.sourceRevision, number: result.number }); }
     } catch (cause) {
       if (generation !== session.current) return;
       setError(cause instanceof Error ? cause.message : "Просмотр недоступен");
@@ -79,9 +80,10 @@ export function ApartmentViewer({ apartmentId }: { apartmentId: string }) {
       <Button variant="outline" disabled={pending} onClick={() => setAttempt(v => v + 1)}>Обновить состояние</Button>
     </>}
     {authenticated && currentUserLoaded && scene && <>
-      <p className="text-sm text-muted-foreground">Квартира {scene.number}.</p>
+      <p className="text-sm text-muted-foreground">Квартира {scene.number}, этаж {scene.setting.floorNumber}. Высота около {scene.setting.elevation.toLocaleString("ru-RU")} м.</p>
+      <p className="text-sm text-muted-foreground">Высота рассчитана условно: 3 м на этаж, первый этаж — 0,6 м над землёй. Двор схематичный и не показывает реальный вид из окон.</p>
       <DimensionsNotice />
-      <PersonalFurnitureScene key={`${userId}-${apartmentId}-${scene.sourcePlanId}-${scene.sourceRevision}`} geometry={scene.geometry} apartmentId={apartmentId} sourcePlanId={scene.sourcePlanId} sourceRevision={scene.sourceRevision} reopen={()=>void open()}/>
+      <PersonalFurnitureScene key={`${userId}-${apartmentId}-${scene.sourcePlanId}-${scene.sourceRevision}`} setting={scene.setting} geometry={scene.geometry} apartmentId={apartmentId} sourcePlanId={scene.sourcePlanId} sourceRevision={scene.sourceRevision} reopen={()=>void open()}/>
     </>}
   </div>;
 }

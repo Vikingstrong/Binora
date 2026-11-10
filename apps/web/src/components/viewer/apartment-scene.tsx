@@ -1,4 +1,7 @@
 "use client";
+import { renderScheduler } from "./render-scheduler";
+import { addBuildingPlaceholder, addApartmentCeiling, effectiveSceneMode, type SceneMode } from "./building-placeholder";
+import { addCourtyard, type ViewerSetting } from "./courtyard";
 import {
   bindSceneFurniture,
   type FurnitureInteraction,
@@ -8,6 +11,7 @@ import {
   useCallback,
   useId,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -60,6 +64,7 @@ function subscribeTouch(callback: () => void) {
 const getTouch = () => window.matchMedia(touchQuery).matches;
 const serverTouch = () => false;
 export function ApartmentScene({
+  setting,
   geometry,
   materialInteraction,
   materialPanel,
@@ -77,6 +82,7 @@ export function ApartmentScene({
   onClose,
   onLeaveFurniture,
 }: {
+  setting?: ViewerSetting;
   geometry: FloorPlanGeometry;
   materialInteraction?: MaterialInteraction;
   materialPanel?: ReactNode;
@@ -104,7 +110,7 @@ export function ApartmentScene({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<{
     key: string;
-    walking: boolean;
+    mode: SceneMode;
     position: THREE.Vector3;
     target: THREE.Vector3;
     yaw: number;
@@ -143,14 +149,20 @@ export function ApartmentScene({
     setJoystickReset((v) => v + 1);
   }, []);
   const { resolvedTheme } = useTheme();
-  const [requestedWalking, setWalking] = useState(initialWalking);
-  const walking = requestedWalking && !furnitureInteraction?.enabled;
+  const [requestedMode, setMode] = useState<SceneMode>(initialWalking ? "walk" : "apartment");
+  const mode = effectiveSceneMode(requestedMode, Boolean(furnitureInteraction?.enabled));
+  const walking = mode === "walk";
+  const modeRef = useRef(mode);
+  const modeRuntime = useRef<((mode: SceneMode) => void) | null>(null);
+  useLayoutEffect(() => { modeRef.current = mode; modeRuntime.current?.(mode); }, [mode]);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    let mode = modeRef.current;
+    let walking = mode === "walk";
     const key = surfaceGeometryKey(sceneGeometry);
     const container = host.current;
     if (!container) return;
@@ -158,7 +170,7 @@ export function ApartmentScene({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        powerPreference: "low-power",
+        powerPreference: "high-performance",
       });
     } catch {
       const timer = setTimeout(
@@ -171,6 +183,7 @@ export function ApartmentScene({
       return () => clearTimeout(timer);
     }
     const canvas = renderer.domElement;
+    canvas.dataset.sceneInstance = crypto.randomUUID();
     canvas.tabIndex = 0;
     canvas.setAttribute(
       "aria-label",
@@ -178,7 +191,7 @@ export function ApartmentScene({
     );
     canvas.style.touchAction = "none";
     container.appendChild(canvas);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     const style = getComputedStyle(container);
     const color = (token: string) =>
       new THREE.Color(style.getPropertyValue(token).trim());
@@ -215,11 +228,19 @@ export function ApartmentScene({
       ? new THREE.Vector3(4, 3, 4)
       : bounds.getSize(new THREE.Vector3());
     const span = Math.max(size.length(), 2);
+    let exterior = Boolean(setting && mode !== "apartment");
+    const roomHeight = Math.max(sceneGeometry.defaults.height, ...boxes.map(b => b.position[1] + b.size[1] / 2));
+    const building = setting ? addBuildingPlaceholder(scene, setting, bounds, roomHeight, day, sceneGeometry, true) : null;
+    let orbitCenter = mode === "overview" && building ? building.bounds.getCenter(new THREE.Vector3()) : center;
+    let orbitSpan = mode === "overview" && building ? Math.max(building.bounds.getSize(new THREE.Vector3()).length(), 30) : span;
+    const disposeCeiling = addApartmentCeiling(scene, sceneGeometry, roomHeight, color("--viewer-wall"));
+    disposeCeiling.setVisible(mode !== "apartment");
+    building?.setVisible(exterior);
     const camera = new THREE.PerspectiveCamera(
       50,
       1,
-      Math.max(0.01, span / 10000),
-      Math.max(100, span * 20),
+      Math.max(0.05, span / 10000),
+      Math.max(100, span * 20, setting ? Math.abs(setting.elevation) + setting.floorsCount * setting.floorHeight + 600 : 0),
     );
     const library = createSurfaceLibrary(
       color,
@@ -244,9 +265,12 @@ export function ApartmentScene({
       color("--border"),
     );
     grid.position.set(center.x, -0.005, center.z);
-    scene.add(grid);
+    if (!setting) scene.add(grid);
+    grid.visible = !setting && mode !== "apartment";
+    const disposeCourtyard = setting ? addCourtyard(scene, setting, bounds, day) : undefined;
+    disposeCourtyard?.setVisible(exterior);
     const doorModels = addDoorModels(scene, sceneGeometry, color, library);
-    if (view.current?.key === key && view.current.walking === walking)
+    if (view.current?.key === key)
       doorModels.restore(view.current.doors);
     const solidObstacles = () => [
       ...obstacles,
@@ -287,13 +311,18 @@ export function ApartmentScene({
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = false;
     controls.enabled = !walking;
-    controls.target.copy(center);
-    controls.minDistance = span * 0.2;
-    controls.maxDistance = span * 4;
-    controls.maxPolarAngle = Math.PI;
+    controls.target.copy(orbitCenter);
+    controls.minDistance = orbitSpan * 0.1;
+    controls.maxDistance = orbitSpan * 6;
+    controls.maxPolarAngle = exterior ? Math.PI / 2 : Math.PI;
     let yaw = 0,
       pitch = 0;
-    const draw = () => renderer.render(scene, camera);
+    const rendering = renderScheduler(() => {
+      building?.updateDetail(camera, mode === "overview");
+      if (exterior) disposeCourtyard?.updateDetail(camera);
+      renderer.render(scene, camera);
+    }, requestAnimationFrame, cancelAnimationFrame);
+    const draw = rendering.draw;
     const furnitureScene = bindSceneFurniture(
       scene,
       camera,
@@ -376,8 +405,8 @@ export function ApartmentScene({
         pitch = 0;
         look();
       } else {
-        controls.target.copy(center);
-        camera.position.copy(center).add(new THREE.Vector3(span, span, span));
+        controls.target.copy(orbitCenter);
+        camera.position.copy(orbitCenter).add(new THREE.Vector3(orbitSpan, orbitSpan * 0.7, orbitSpan));
         controls.update();
       }
       draw();
@@ -393,9 +422,9 @@ export function ApartmentScene({
       } else {
         if (value === "top") {
           camera.position
-            .copy(center)
-            .add(new THREE.Vector3(0, span * 1.8, span * 0.0001));
-          controls.target.copy(center);
+            .copy(orbitCenter)
+            .add(new THREE.Vector3(0, orbitSpan * 1.8, orbitSpan * 0.0001));
+          controls.target.copy(orbitCenter);
         } else {
           const offset = camera.position.clone().sub(controls.target);
           if (value === "left" || value === "right")
@@ -653,7 +682,7 @@ export function ApartmentScene({
       frame = requestAnimationFrame(animate);
     };
     reset();
-    if (view.current?.key === key && view.current.walking === walking) {
+    if (view.current?.key === key && view.current.mode === mode) {
       camera.position.copy(view.current.position);
       controls.target.copy(view.current.target);
       yaw = view.current.yaw;
@@ -669,7 +698,41 @@ export function ApartmentScene({
     // Initial capture is permitted only while the triggering user activation is liveRef.
     if (walking && !touchControls && navigator.userActivation?.isActive)
       requestLock();
+    const cameras = new Map<SceneMode, {position: THREE.Vector3; target: THREE.Vector3; yaw: number; pitch: number}>();
+    modeRuntime.current = next => {
+      if (next === mode) return;
+      cameras.set(mode, {position: camera.position.clone(), target: controls.target.clone(), yaw, pitch});
+      cancelAnimationFrame(frame);
+      clear();
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      mode = next;
+      walking = mode === "walk";
+      exterior = Boolean(setting && mode !== "apartment");
+      building?.setVisible(exterior);
+      disposeCourtyard?.setVisible(exterior);
+      disposeCeiling.setVisible(mode !== "apartment");
+      grid.visible = !setting && mode !== "apartment";
+      orbitCenter = mode === "overview" && building ? building.bounds.getCenter(new THREE.Vector3()) : center;
+      orbitSpan = mode === "overview" && building ? Math.max(building.bounds.getSize(new THREE.Vector3()).length(), 30) : span;
+      controls.enabled = !walking;
+      controls.minDistance = orbitSpan * 0.1;
+      controls.maxDistance = orbitSpan * 6;
+      controls.maxPolarAngle = exterior ? Math.PI / 2 : Math.PI;
+      const saved = cameras.get(mode);
+      if (saved) {
+        camera.position.copy(saved.position); controls.target.copy(saved.target); yaw = saved.yaw; pitch = saved.pitch;
+        if (walking) look(); else controls.update();
+      } else reset();
+      if (furnitureLiveRef.current.interaction?.enabled) furnitureScene.top();
+      refreshDoor();
+      last = performance.now();
+      if (walking) frame = requestAnimationFrame(animate);
+      if (walking && !touchControls && navigator.userActivation?.isActive) requestLock();
+      draw();
+    };
     return () => {
+      modeRuntime.current = null;
+      rendering.dispose();
       runtimeRef.current = null;
       picker.dispose();
       furnitureScene.dispose();
@@ -683,7 +746,7 @@ export function ApartmentScene({
       action.current = null;
       view.current = {
         key,
-        walking,
+        mode,
         position: camera.position.clone(),
         target: controls.target.clone(),
         yaw,
@@ -709,6 +772,9 @@ export function ApartmentScene({
       window.removeEventListener("resize", clear);
       document.removeEventListener("visibilitychange", visibility);
       canvas.removeEventListener("webglcontextlost", lost);
+      building?.dispose();
+      disposeCeiling?.();
+      disposeCourtyard?.();
       disposeSurfaces();
       library.dispose();
       disposeWindows();
@@ -722,9 +788,9 @@ export function ApartmentScene({
       canvas.remove();
     };
   }, [
+    setting,
     sceneGeometry,
     resolvedTheme,
-    walking,
     retry,
     touchControls,
     liveRef,
@@ -783,25 +849,35 @@ export function ApartmentScene({
         aria-label="Режим и камера"
       >
         <Button
-          variant={walking ? "outline" : "default"}
+          variant={mode === "overview" ? "default" : "outline"}
+          aria-pressed={mode === "overview"}
           onClick={() => {
             held.current.clear();
-            setWalking(false);
+            if (furnitureInteraction?.enabled && !onLeaveFurniture?.()) return;
+            setMode("overview");
             setMenuOpen(false);
           }}
         >
-          Осмотр
+          {setting ? "Осмотр дома" : "Осмотр"}
         </Button>
         <Button
           variant={walking ? "default" : "outline"}
+          aria-pressed={walking}
           onClick={() => {
             if (furnitureInteraction?.enabled && !onLeaveFurniture?.()) return;
             held.current.clear();
-            setWalking(true);
+            setMode("walk");
             setMenuOpen(false);
           }}
         >
           Прогулка
+        </Button>
+        <Button
+          variant={mode === "apartment" ? "default" : "outline"}
+          aria-pressed={mode === "apartment"}
+          onClick={() => { held.current.clear(); setMode("apartment"); setMenuOpen(false); }}
+        >
+          Только квартира
         </Button>
         <details>
           <summary className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-3 text-sm font-semibold">

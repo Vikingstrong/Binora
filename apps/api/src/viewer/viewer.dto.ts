@@ -3,7 +3,17 @@ export class ViewerAccessDto {
   @ApiProperty({ format: 'uuid' }) apartmentId!: string;
   @ApiProperty() available!: boolean;
 }
+export class ViewerSettingDto {
+  @ApiProperty({format:'uuid'}) projectId!: string;
+  @ApiProperty({minimum:1}) floorsCount!: number;
+  @ApiProperty() floorNumber!: number;
+  @ApiProperty({description:'Условная отметка пола квартиры над землёй, метры'}) elevation!: number;
+  @ApiProperty({example:3}) floorHeight!: number;
+  @ApiProperty({enum:[true]}) approximate!: boolean;
+  @ApiProperty({enum:['simple-v1']}) courtyardVersion!: string;
+}
 export class ViewerGeometryDto {
+  @ApiProperty({type:ViewerSettingDto}) setting!: ViewerSettingDto;
   @ApiProperty({format:"uuid"}) sourcePlanId!: string;
   @ApiProperty({minimum:0}) sourceRevision!: number;
   @ApiProperty({ format: 'uuid' }) apartmentId!: string;

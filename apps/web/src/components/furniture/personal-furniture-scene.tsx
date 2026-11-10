@@ -5,6 +5,7 @@ import {
   type FloorPlanGeometry,
   type PlanFurniture,
 } from "@binora/geometry";
+import type { ViewerSetting } from "@/components/viewer/courtyard";
 import { ApartmentScene } from "@/components/viewer/apartment-scene";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,12 +46,14 @@ async function request(apartmentId: string, input?: object) {
   return { ...data, furniture: parseFurniture(data.furniture) } as Layout;
 }
 export function PersonalFurnitureScene({
+  setting,
   geometry,
   apartmentId,
   sourcePlanId,
   sourceRevision,
   reopen,
 }: {
+  setting: ViewerSetting;
   geometry: FloorPlanGeometry;
   apartmentId: string;
   sourcePlanId: string;
@@ -347,6 +350,7 @@ export function PersonalFurnitureScene({
   return (
     <div className="space-y-3">
       <ApartmentScene
+        setting={setting}
         geometry={plan}
         startExpanded
         quickSave={

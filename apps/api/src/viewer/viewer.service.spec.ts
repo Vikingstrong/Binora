@@ -13,7 +13,7 @@ describe('Unlimited client 3D', () => {
       user: {findUnique: async () => ({isActive: active, viewBalance: 0}), updateMany: forbiddenWrite},
       apartment: {findFirst: async ({where}: {where: object}) => {
         expect(where).toMatchObject({publicationStatus:'PUBLISHED',floor:{building:{project:{publicationStatus:'PUBLISHED',developer:{publicationStatus:'PUBLISHED'}}}}});
-        return published ? {number:'12',floorPlan:{geometry:data,geometryVersion:1}} : null;
+        return published ? {number:'12',floor:{number:5,building:{projectId:'project',floorsCount:12}},floorPlan:{geometry:data,geometryVersion:1}} : null;
       }},
       apartmentViewGrant: {findUnique: forbiddenWrite,upsert: forbiddenWrite},
       viewBalanceEntry: {create: forbiddenWrite},
@@ -22,7 +22,7 @@ describe('Unlimited client 3D', () => {
   });
   it('opens repeatedly with zero balance and without grants or ledger writes', async () => {
     for(let i=0;i<5;i++) {
-      expect(await service.geometry('user','apartment')).toMatchObject({geometry});
+      expect(await service.geometry('user','apartment')).toMatchObject({geometry,setting:{projectId:'project',floorNumber:5,floorsCount:12,elevation:12.6,courtyardVersion:'simple-v1'}});
       expect(await service.unlock('user','apartment',{})).toEqual({apartmentId:'apartment',available:true});
     }
   });

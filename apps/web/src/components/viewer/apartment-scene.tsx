@@ -164,7 +164,7 @@ export function ApartmentScene({
       const timer = setTimeout(
         () =>
           setError(
-            "Не удалось запустить 3D. Попробуйте повторить или открыть в другом браузере. Новый просмотр не списывается.",
+            "Не удалось запустить 3D. Попробуйте повторить или открыть в другом браузере.",
           ),
         0,
       );
@@ -585,7 +585,7 @@ export function ApartmentScene({
       e.preventDefault();
       clear();
       setError(
-        "Связь с 3D-сценой потеряна. Повторный запуск не списывает просмотр.",
+        "Связь с 3D-сценой потеряна.",
       );
     };
     canvas.addEventListener("pointerdown", down);

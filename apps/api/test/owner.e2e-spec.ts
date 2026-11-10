@@ -85,7 +85,6 @@ describe('Owner dashboard HTTP', () => {
       role: true,
       developerId: true,
       isActive: true,
-      viewBalance: true,
     });
   });
   it('validates company data and requires CSRF headers', async () => {

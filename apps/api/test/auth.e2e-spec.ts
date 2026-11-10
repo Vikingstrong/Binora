@@ -22,7 +22,6 @@ const member = {
   email: credentials.email,
   role: 'MEMBER',
   developerId: null,
-  viewBalance: 3,
 };
 
 describe('Authentication HTTP boundary', () => {

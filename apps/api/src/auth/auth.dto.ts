@@ -26,7 +26,6 @@ export class CurrentUserDto {
     'MEMBER' | 'ADMIN' | 'OWNER';
   @ApiProperty({ type: String, format: 'uuid', nullable: true }) developerId!:
     string | null;
-  @ApiProperty({ type: Number, minimum: 0 }) viewBalance!: number;
 }
 export class AssignAdminDto {
   @ApiProperty({

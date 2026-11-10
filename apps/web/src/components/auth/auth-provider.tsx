@@ -15,7 +15,6 @@ export type CurrentUser = {
   email: string;
   role: "MEMBER" | "ADMIN" | "OWNER";
   developerId: string | null;
-  viewBalance: number;
 };
 type AuthState = {
   status: "loading" | "guest" | "authenticated" | "unavailable";

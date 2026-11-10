@@ -34,7 +34,6 @@ export class OwnerService {
         role: true,
         developerId: true,
         isActive: true,
-        viewBalance: true,
       },
       orderBy: [{ email: 'asc' }, { id: 'asc' }],
     });

@@ -62,7 +62,7 @@ export class PublicErrorFilter implements ExceptionFilter {
       typeof exception.getResponse() === 'object'
     ) {
       const photoMessages: Record<string, string> = {
-        VIEW_GEOMETRY_UNAVAILABLE: 'Для квартиры пока нет доступной геометрии. Просмотр не списан.',
+        VIEW_GEOMETRY_UNAVAILABLE: 'Для квартиры пока нет доступной геометрии.',
         EDITOR_REVISION_CONFLICT: 'Планировка изменена в другом окне. Сохраните свою копию и заново загрузите проект.',
         NO_MESSAGE_ADMIN:
           'У компании пока нет администратора для переписки. Попробуйте позвонить или написать в WhatsApp.',

@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { parseGeometry, parseFurniture, reconcileFurniture, furniturePlacementCheck, type FloorPlanGeometry } from '@binora/geometry';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { viewerSetting } from './viewer-setting.js';
 import { furnitureInput } from './furniture.input.js';
 export function viewableGeometry(value: unknown, version: number | null): FloorPlanGeometry | null {
   if (version !== 1 || !value || typeof value !== 'object') return null;
@@ -22,7 +23,7 @@ export function viewableGeometry(value: unknown, version: number | null): FloorP
 export class ViewerService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
   private run<T>(actor: string, apartmentId: string, work: (tx: Prisma.TransactionClient, state: {
-    sourcePlanId: string | null; sourceRevision: number; geometry: FloorPlanGeometry | null; number: string;
+    setting: ReturnType<typeof viewerSetting>; sourcePlanId: string | null; sourceRevision: number; geometry: FloorPlanGeometry | null; number: string;
   }) => Promise<T>) {
     return this.db.$transaction(async tx => {
       // Serialize personal furniture changes for this user.
@@ -32,11 +33,11 @@ export class ViewerService {
       if (!user?.isActive) throw new UnauthorizedException();
       const apartment = await tx.apartment.findFirst({
         where: { id: apartmentId, publicationStatus: 'PUBLISHED', floor: { building: { project: { publicationStatus: 'PUBLISHED', developer: { publicationStatus: 'PUBLISHED' } } } } },
-        select: { number: true, floorPlan: { select: { id: true, editorRevision: true, geometry: true, geometryVersion: true } } },
+        select: { number: true, floor: { select: { number: true, building: { select: { projectId: true, floorsCount: true } } } }, floorPlan: { select: { id: true, editorRevision: true, geometry: true, geometryVersion: true } } },
       });
       if (!apartment) throw new NotFoundException();
       const geometry = apartment.floorPlan ? viewableGeometry(apartment.floorPlan.geometry, apartment.floorPlan.geometryVersion) : null;
-      return work(tx, { geometry, number: apartment.number, sourcePlanId: apartment.floorPlan?.id ?? null, sourceRevision: apartment.floorPlan?.editorRevision ?? 0 });
+      return work(tx, { setting: viewerSetting(apartment.floor.building.projectId, apartment.floor.number, apartment.floor.building.floorsCount), geometry, number: apartment.number, sourcePlanId: apartment.floorPlan?.id ?? null, sourceRevision: apartment.floorPlan?.editorRevision ?? 0 });
     }, { timeout: 15000 });
   }
   status(actor: string, apartmentId: string) {
@@ -51,7 +52,7 @@ export class ViewerService {
   geometry(actor: string, apartmentId: string) {
     return this.run(actor, apartmentId, async (_tx, state) => {
       if (!state.geometry) throw new ConflictException({ code: 'VIEW_GEOMETRY_UNAVAILABLE' });
-      return { apartmentId, number: state.number, geometry: state.geometry, sourcePlanId:state.sourcePlanId, sourceRevision:state.sourceRevision };
+      return { apartmentId, setting: state.setting, number: state.number, geometry: state.geometry, sourcePlanId:state.sourcePlanId, sourceRevision:state.sourceRevision };
     });
   }
   async furniture(actor: string, apartmentId: string, raw?: unknown) {

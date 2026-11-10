@@ -228,3 +228,17 @@ test("calibration scales room contours and calculated area, not the physical tex
   assert.equal(scaled.rooms[0].material.width, 0.2);
   assert.equal(scaled.rooms[0].review, undefined);
 });
+
+test('room finishes and common underfloor do not share a depth plane',()=>{
+ const scene=new THREE.Scene();
+ const library=createSurfaceLibrary(()=>new THREE.Color('white'));
+ const plan={...core,rooms:[room('one',[{x:1,z:1},{x:3,z:1},{x:3,z:3},{x:1,z:3}])]};
+ const dispose=addMaterialSurfaces(scene,plan,library);
+ const levels=new Set();
+ for(const mesh of scene.children) {
+   const positions=mesh.geometry.getAttribute('position');
+   for(let i=0;i<positions.count;i++) levels.add(Math.round(positions.getY(i)*1000));
+ }
+ assert.deepEqual([...levels].sort((a,b)=>a-b),[-4,0]);
+ dispose();library.dispose();
+});

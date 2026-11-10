@@ -40,3 +40,7 @@ Web и будущий mobile используют один API. Серверны
 
 
 Основа 3D: [ADR-0010 — метры](decisions/0010-geometry-units.md), [ADR-0011 — общие точки и расчёт стен](decisions/0011-wall-geometry.md). Пакет `@binora/geometry` выполняет валидацию и чистый расчёт параметров блоков по [спецификации](../specs/floor-plan-geometry.md). Сцена, редактор и API сохранения ещё не реализованы.
+
+Условная высота квартиры по этажу и фиксированный общий двор ЖК: [ADR-0026](decisions/0026-floor-height-simple-courtyard.md), [контракт](../specs/simple-courtyard.md). Без изменения схемы БД; генератор и сохраняемый JSON отложены.
+
+Сцена без пересоздания при смене режимов и дальняя детализация без снижения разрешения: [ADR-0027](decisions/0027-persistent-viewer-and-distance-detail.md).

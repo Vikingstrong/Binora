@@ -132,6 +132,8 @@ export function addMaterialSurfaces(
     if (floor.geometry) {
       const g = floor.geometry;
       g.rotateX(-Math.PI / 2);
+      // Recess the common underfloor so room finishes never share its depth.
+      if (!floor.id) g.translate(0, -0.004, 0);
       const p = g.getAttribute("position"),
         uv = g.getAttribute("uv");
       for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));

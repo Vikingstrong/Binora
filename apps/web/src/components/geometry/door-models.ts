@@ -334,6 +334,8 @@ export function pickDoor(
     }
     return null;
   };
+  // Exterior instances cannot be reached from inside and must not enter proximity raycasts.
+  const targets = scene.children.filter(object => !object.userData.exterior);
   const operable = doors.filter((d) => d.model.type !== "entrance");
   if (!operable.length) return null;
   scene.updateMatrixWorld(true);
@@ -342,7 +344,7 @@ export function pickDoor(
   ray.far = 2.2;
   if (!touch) {
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const hit = ray.intersectObjects(scene.children, true)[0];
+    const hit = ray.intersectObjects(targets, true)[0];
     return hit
       ? (operable.find((d) => d.model.id === id(hit.object)) ?? null)
       : null;
@@ -356,7 +358,7 @@ export function pickDoor(
     if (distance > 2.2) continue;
     ray.set(origin, center.sub(origin).normalize());
     ray.far = distance + 0.05;
-    const first = ray.intersectObjects(scene.children, true)[0];
+    const first = ray.intersectObjects(targets, true)[0];
     if (!first || id(first.object) === d.model.id) return d;
   }
   return null;

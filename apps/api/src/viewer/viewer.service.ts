@@ -1,10 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { parseGeometry, parseFurniture, reconcileFurniture, furniturePlacementCheck, type FloorPlanGeometry } from '@binora/geometry';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { furnitureInput } from './furniture.input.js';
-export const VIEW_ACCESS_MS = 168 * 60 * 60 * 1000;
 export function viewableGeometry(value: unknown, version: number | null): FloorPlanGeometry | null {
   if (version !== 1 || !value || typeof value !== 'object') return null;
   const raw = value as { points?: unknown; walls?: unknown };
@@ -23,13 +22,13 @@ export function viewableGeometry(value: unknown, version: number | null): FloorP
 export class ViewerService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
   private run<T>(actor: string, apartmentId: string, work: (tx: Prisma.TransactionClient, state: {
-    sourcePlanId: string | null; sourceRevision: number; balance: number; now: Date; expiresAt: Date | null; geometry: FloorPlanGeometry | null; number: string;
+    sourcePlanId: string | null; sourceRevision: number; geometry: FloorPlanGeometry | null; number: string;
   }) => Promise<T>) {
     return this.db.$transaction(async tx => {
-      // Serialize all balance/grant operations for this user, including different apartments.
+      // Serialize personal furniture changes for this user.
       // Role/deactivation changes also update this row and therefore cannot pass the lock.
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${actor}::uuid FOR UPDATE`;
-      const user = await tx.user.findUnique({ where: { id: actor }, select: { isActive: true, viewBalance: true } });
+      const user = await tx.user.findUnique({ where: { id: actor }, select: { isActive: true } });
       if (!user?.isActive) throw new UnauthorizedException();
       const apartment = await tx.apartment.findFirst({
         where: { id: apartmentId, publicationStatus: 'PUBLISHED', floor: { building: { project: { publicationStatus: 'PUBLISHED', developer: { publicationStatus: 'PUBLISHED' } } } } },
@@ -37,44 +36,27 @@ export class ViewerService {
       });
       if (!apartment) throw new NotFoundException();
       const geometry = apartment.floorPlan ? viewableGeometry(apartment.floorPlan.geometry, apartment.floorPlan.geometryVersion) : null;
-      const grant = await tx.apartmentViewGrant.findUnique({ where: { userId_apartmentId: { userId: actor, apartmentId } } });
-      // Database clock after acquiring the lock; waiting never shortens a fresh 168h grant.
-      const [clock] = await tx.$queryRaw<{ nowMs: number }[]>`SELECT (extract(epoch from clock_timestamp()) * 1000)::double precision AS "nowMs"`;
-      if (!clock || !Number.isFinite(clock.nowMs)) throw new Error('Database clock unavailable');
-      return work(tx, { balance: user.viewBalance, now: new Date(clock.nowMs), expiresAt: grant?.expiresAt ?? null, geometry, number: apartment.number, sourcePlanId: apartment.floorPlan?.id ?? null, sourceRevision: apartment.floorPlan?.editorRevision ?? 0 });
+      return work(tx, { geometry, number: apartment.number, sourcePlanId: apartment.floorPlan?.id ?? null, sourceRevision: apartment.floorPlan?.editorRevision ?? 0 });
     }, { timeout: 15000 });
   }
   status(actor: string, apartmentId: string) {
     return this.run(actor, apartmentId, async (_tx, state) => {
-      const active = state.expiresAt !== null && state.expiresAt > state.now;
-      return { apartmentId, available: state.geometry !== null, active, balance: state.balance, expiresAt: active ? state.expiresAt!.toISOString() : null, cost: active ? 0 : 1 };
+      return { apartmentId, available: state.geometry !== null };
     });
   }
   async unlock(actor: string, apartmentId: string, input: unknown) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length) throw new BadRequestException();
-    return this.run(actor, apartmentId, async (tx, state) => {
-      if (!state.geometry) throw new ConflictException({ code: 'VIEW_GEOMETRY_UNAVAILABLE' });
-      if (state.expiresAt && state.expiresAt > state.now) return { apartmentId, available: true, active: true, balance: state.balance, expiresAt: state.expiresAt.toISOString(), cost: 0 };
-      if (state.balance < 1) throw new ForbiddenException({ code: 'VIEW_BALANCE_EMPTY' });
-      const expiresAt = new Date(state.now.getTime() + VIEW_ACCESS_MS);
-      const updated = await tx.user.updateMany({ where: { id: actor, isActive: true, viewBalance: { gte: 1 } }, data: { viewBalance: { decrement: 1 } } });
-      if (updated.count !== 1) throw new ForbiddenException({ code: 'VIEW_BALANCE_EMPTY' });
-      await tx.apartmentViewGrant.upsert({ where: { userId_apartmentId: { userId: actor, apartmentId } }, create: { userId: actor, apartmentId, expiresAt }, update: { expiresAt } });
-      await tx.viewBalanceEntry.create({ data: { userId: actor, apartmentId, delta: -1, balanceAfter: state.balance - 1 } });
-      return { apartmentId, available: true, active: true, balance: state.balance - 1, expiresAt: expiresAt.toISOString(), cost: 1 };
-    });
+    return this.status(actor, apartmentId);
   }
   geometry(actor: string, apartmentId: string) {
     return this.run(actor, apartmentId, async (_tx, state) => {
-      if (!state.expiresAt || state.expiresAt <= state.now) throw new ForbiddenException({ code: 'VIEW_ACCESS_REQUIRED' });
       if (!state.geometry) throw new ConflictException({ code: 'VIEW_GEOMETRY_UNAVAILABLE' });
-      return { apartmentId, number: state.number, expiresAt: state.expiresAt.toISOString(), geometry: state.geometry, sourcePlanId:state.sourcePlanId, sourceRevision:state.sourceRevision };
+      return { apartmentId, number: state.number, geometry: state.geometry, sourcePlanId:state.sourcePlanId, sourceRevision:state.sourceRevision };
     });
   }
   async furniture(actor: string, apartmentId: string, raw?: unknown) {
     const input = raw === undefined ? undefined : furnitureInput(raw);
     return this.run(actor, apartmentId, async (tx, state) => {
-      if (!state.expiresAt || state.expiresAt <= state.now) throw new ForbiddenException({code:'VIEW_ACCESS_REQUIRED'});
       if (!state.geometry || !state.sourcePlanId) throw new ConflictException({code:'VIEW_GEOMETRY_UNAVAILABLE'});
       if (input) {
         await tx.$queryRaw`SELECT "id" FROM "FloorPlan" WHERE "id" = ${state.sourcePlanId}::uuid FOR SHARE`;

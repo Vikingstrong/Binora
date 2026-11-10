@@ -110,7 +110,7 @@ export function DeleteAccount({
               <DialogTitle>Удалить аккаунт?</DialogTitle>
               <DialogDescription>
                 После удаления вы выйдете на всех устройствах. Email, пароль и
-                баланс просмотров будут удалены. Восстановить аккаунт нельзя.
+                данные аккаунта будут удалены. Восстановить аккаунт нельзя.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={remove} className="space-y-4">

@@ -25,7 +25,6 @@ export const userSelect = {
   email: true,
   role: true,
   developerId: true,
-  viewBalance: true,
 } as const;
 const duplicate = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -65,7 +64,6 @@ export class AuthService {
             email: credentials.email,
             passwordHash,
             role: 'MEMBER',
-            viewBalance: 3,
           },
           select: userSelect,
         });
@@ -105,7 +103,6 @@ export class AuthService {
         email: user.email,
         role: user.role,
         developerId: user.developerId,
-        viewBalance: user.viewBalance,
       },
     };
   }
@@ -137,8 +134,8 @@ export class AuthService {
       data: { lastSeenAt: now },
     });
     if (!updated.count) throw new UnauthorizedException();
-    const { id, email, role, developerId, viewBalance } = session.user;
-    return { id, email, role, developerId, viewBalance };
+    const { id, email, role, developerId } = session.user;
+    return { id, email, role, developerId };
   }
   async logout(token?: string) {
     if (token)

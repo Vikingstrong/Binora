@@ -37,7 +37,7 @@ export function Profile() {
         <p className="text-muted-foreground">
           {deleted
             ? "Аккаунт удалён. Все его сессии завершены."
-            : "Войдите, чтобы увидеть профиль и баланс просмотров."}
+            : "Войдите, чтобы увидеть профиль."}
         </p>
         <Button asChild>
           <Link href="/login">Войти</Link>
@@ -71,12 +71,6 @@ export function Profile() {
           <div>
             <dt className="text-sm text-muted-foreground">Роль</dt>
             <dd className="mt-1">{roles[user.role]}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">
-              Доступно 3D-просмотров
-            </dt>
-            <dd className="mt-1 text-3xl font-bold">{user.viewBalance}</dd>
           </div>
           {user.developerId && (
             <div>

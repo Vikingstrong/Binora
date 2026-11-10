@@ -56,7 +56,6 @@ export class OwnerUserDto {
   @ApiProperty({ enum: ['MEMBER', 'ADMIN', 'OWNER'] }) role!: string;
   @ApiProperty({ type: String, nullable: true }) developerId!: string | null;
   @ApiProperty() isActive!: boolean;
-  @ApiProperty() viewBalance!: number;
 }
 export function propertyInput(value: unknown, project: true): ProjectInputDto;
 export function propertyInput(

@@ -526,7 +526,7 @@ function Users({ company }: { company?: Company }) {
                 ID: {person.id}
               </p>
               <p>
-                Просмотров: {person.viewBalance} ·{" "}
+
                 {person.isActive ? "Активен" : "Неактивен"}
               </p>
               {person.role !== "OWNER" && person.isActive && (

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { ViewerService, VIEW_ACCESS_MS } from '../src/viewer/viewer.service.js';
+import { ViewerService } from '../src/viewer/viewer.service.js';
 import type { PrismaService } from '../src/database/prisma.service.js';
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || process.env.NODE_ENV === 'production') throw Error('Isolated TEST_DATABASE_URL ending in _test required');
@@ -34,63 +34,13 @@ afterAll(async () => {
   await db.apartment.deleteMany({where:{id:{in:[ids.a,ids.b]}}});
   await db.floorPlan.delete({where:{id:ids.plan}});await db.floor.delete({where:{id:ids.floor}});await db.building.delete({where:{id:ids.building}});await db.project.delete({where:{id:ids.project}});await db.developer.delete({where:{id:ids.company}});await db.$disconnect();
 });
-it('does not write on GET, saves one grant/debit and persists across API connections',async()=>{
-  await service.status(ids.user,ids.a);expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(0);
-  const before=Date.now();const access=await service.unlock(ids.user,ids.a,{});
-  expect(Date.parse(access.expiresAt)-before).toBeGreaterThanOrEqual(VIEW_ACCESS_MS-10);
-  expect(Date.parse(access.expiresAt)-Date.now()).toBeLessThanOrEqual(VIEW_ACCESS_MS);
-  const another=client();try{expect((await new ViewerService(another as unknown as PrismaService).geometry(ids.user,ids.a)).geometry).toEqual(geometry);}finally{await another.$disconnect();}
-  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(1);
-});
-it('parallel unlocks of the same apartment cost one view',async()=>{
-  const requests=await Promise.all(Array.from({length:10},()=>service.unlock(ids.user,ids.a,{})));
-  expect(new Set(requests.map(r=>r.expiresAt)).size).toBe(1);
-  expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(2);
-  expect(await db.apartmentViewGrant.count({where:{userId:ids.user}})).toBe(1);
-  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(1);
-});
-it('parallel different apartments cannot overspend the last view',async()=>{
-  await db.user.update({where:{id:ids.user},data:{viewBalance:1}});
-  const result=await Promise.allSettled([service.unlock(ids.user,ids.a,{}),service.unlock(ids.user,ids.b,{})]);
-  expect(result.filter(r=>r.status==='fulfilled')).toHaveLength(1);
-  expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(0);
-  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(1);
-});
-it('active access is free at zero balance; another user cannot borrow it',async()=>{
-  const first=await service.unlock(ids.user,ids.a,{});await db.user.update({where:{id:ids.user},data:{viewBalance:0}});
-  expect((await service.unlock(ids.user,ids.a,{})).expiresAt).toBe(first.expiresAt);
-  await expect(service.geometry(ids.other,ids.a)).rejects.toMatchObject({status:403});
-  await expect(service.geometry(ids.user,ids.a)).resolves.toHaveProperty('geometry');
-});
-it('expired access requires a new explicit debit and GET never renews it',async()=>{
-  await service.unlock(ids.user,ids.a,{});
-  await db.apartmentViewGrant.update({where:{userId_apartmentId:{userId:ids.user,apartmentId:ids.a}},data:{expiresAt:new Date(0)}});
-  await expect(service.geometry(ids.user,ids.a)).rejects.toMatchObject({status:403});
-  expect((await service.status(ids.user,ids.a)).active).toBe(false);
-  expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(2);
-  expect((await service.unlock(ids.user,ids.a,{})).balance).toBe(1);
-});
-it('drafts on any publication level and invalid geometry never debit',async()=>{
-  for(const level of ['apartment','project','developer'] as const){
-    if(level==='apartment')await db.apartment.update({where:{id:ids.a},data:{publicationStatus:'DRAFT'}});
-    if(level==='project')await db.project.update({where:{id:ids.project},data:{publicationStatus:'DRAFT'}});
-    if(level==='developer')await db.developer.update({where:{id:ids.company},data:{publicationStatus:'DRAFT'}});
-    await expect(service.unlock(ids.user,ids.a,{})).rejects.toMatchObject({status:404});
-    await db.apartment.update({where:{id:ids.a},data:{publicationStatus:'PUBLISHED'}});await db.project.update({where:{id:ids.project},data:{publicationStatus:'PUBLISHED'}});await db.developer.update({where:{id:ids.company},data:{publicationStatus:'PUBLISHED'}});
-  }
-  await db.floorPlan.update({where:{id:ids.plan},data:{geometry:{...geometry,walls:[]}}});
-  await expect(service.unlock(ids.user,ids.a,{})).rejects.toMatchObject({status:409});
-  expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(3);
-  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(0);
-});
-it('journal failure rolls back the grant and debit in PostgreSQL',async()=>{
-  const actual=client();
-  const wrapped={ $transaction: (work: (tx: unknown)=>Promise<unknown>) => actual.$transaction(tx=>work(new Proxy(tx,{get(target,key){if(key==='viewBalanceEntry')return {create:()=>{throw Error('Injected journal failure')}};return Reflect.get(target,key);}}))) };
-  try{await expect(new ViewerService(wrapped as unknown as PrismaService).unlock(ids.user,ids.a,{})).rejects.toThrow('Injected journal failure');}finally{await actual.$disconnect();}
-  expect((await db.user.findUniqueOrThrow({where:{id:ids.user}})).viewBalance).toBe(3);
+it('opens at zero balance without writing legacy access records',async()=>{
+  await db.user.update({where:{id:ids.user},data:{viewBalance:0}});
+  await Promise.all([service.geometry(ids.user,ids.a),service.geometry(ids.user,ids.b),service.unlock(ids.user,ids.a,{})]);
   expect(await db.apartmentViewGrant.count({where:{userId:ids.user}})).toBe(0);
+  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(0);
+  const another=client();try{expect((await new ViewerService(another as unknown as PrismaService).geometry(ids.user,ids.a)).geometry).toEqual(geometry);}finally{await another.$disconnect();}
 });
-
 const furnitureItem={id:'bed',model:'bed-double',x:2,z:2,width:1.6,length:2,yaw:0};
 async function furnished() {
   const source={...geometry,floor:{outline:[{x:0,z:0},{x:4,z:0},{x:4,z:4},{x:0,z:4}]},furniture:[furnitureItem]};
@@ -110,7 +60,7 @@ it('private furniture persists across connections, stays isolated by user/apartm
   expect(await service.furniture(ids.other,ids.a)).toMatchObject({revision:0,personal:false,furniture:[furnitureItem]});
   expect(await service.furniture(ids.user,ids.b)).toMatchObject({revision:0,personal:false,furniture:[furnitureItem]});
   expect((await db.floorPlan.findUniqueOrThrow({where:{id:ids.plan}})).geometry).toEqual(source);
-  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(2);
+  expect(await db.viewBalanceEntry.count({where:{userId:ids.user}})).toBe(0);
 });
 it('private furniture CAS rejects stale/concurrent changes and identical PUT is a no-op',async()=>{
   await furnished();await service.furniture(ids.user,ids.a,furnitureBody());
@@ -132,7 +82,5 @@ it('invalid personal furniture and injected identities are rejected before persi
   for(const input of [{...furnitureBody(),userId:ids.other},furnitureBody(0,[{...furnitureItem,model:'external'}]),furnitureBody(0,[{...furnitureItem,x:0}]),furnitureBody(0,[{...furnitureItem,width:0}])])
     await expect(service.furniture(ids.user,ids.a,input)).rejects.toMatchObject({status:400});
   expect(await db.apartmentFurniture.count({where:{userId:ids.user}})).toBe(0);
-  await expect(service.furniture(ids.other,ids.a)).rejects.toMatchObject({status:403});
-  await db.apartmentViewGrant.update({where:{userId_apartmentId:{userId:ids.user,apartmentId:ids.a}},data:{expiresAt:new Date(0)}});
-  await expect(service.furniture(ids.user,ids.a,furnitureBody())).rejects.toMatchObject({status:403});
+  await expect(service.furniture(ids.other,ids.a)).resolves.toMatchObject({personal:false});
 });

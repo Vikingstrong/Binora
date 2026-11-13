@@ -516,6 +516,7 @@ function EditorContent({
           history(event.shiftKey);
         return;
       }
+      if(event.key==='Escape' && tool==='floor' && floorTool.pending() && event.target instanceof Element && editorScope.current?.contains(event.target) && !event.target.closest('input,textarea,select')){event.preventDefault();floorTool.finish();return;}
       if (
         event.key === "Escape" &&
         tool === "room" &&
@@ -523,7 +524,7 @@ function EditorContent({
         editorScope.current?.contains(event.target) &&
         !event.target.closest("input,textarea,select")
       ) {
-        roomsTool.deselect();
+        if(roomsTool.pending())roomsTool.finish();else roomsTool.deselect();
         return;
       }
       if (
@@ -1089,6 +1090,7 @@ function EditorContent({
       return;
     }
     if (roomsTool.history(redo)) return;
+    if (floorTool.history(redo)) return;
     const source = redo ? future : past,
       destination = redo ? past : future,
       next = source.current.pop();
@@ -1993,14 +1995,16 @@ function EditorContent({
               tabIndex={0}
               onKeyDown={(e) => {
                 navigation.key(e);
+                if(navigation.panning){e.stopPropagation();return;}
                 if (e.key === "Escape") {
                   if (tool === "furniture") furnitureTool.cancel();
                   e.stopPropagation();
                   if (tool === "select") roomsTool.deselect();
                   if (tool === "room") {
-                    roomsTool.deselect();
+                    if(roomsTool.pending())roomsTool.finish();else roomsTool.deselect();
                     return;
                   }
+                  if(tool === "floor" && floorTool.pending()){floorTool.finish();return;}
                   if (
                     !drag.current &&
                     !underlayDrag.current &&
@@ -2419,7 +2423,7 @@ function EditorContent({
           {roomsTool.properties}
           <p className="text-sm text-muted-foreground">
             {tool === "room"
-              ? "Обведите внутренние границы комнаты. Нажмите вершину для точного ввода; Escape снимает выбор точки, сохраняя контур."
+              ? "Обведите внутренние границы комнаты. Нажмите вершину для точного ввода; Escape замыкает контур. Нажмите вершину замкнутого контура, чтобы продолжить с неё."
               : tool === "furniture"
                 ? "Выберите предмет, укажите место на полу и подтвердите. Размеры мебели задаются в сантиметрах."
                 : tool === "draw"

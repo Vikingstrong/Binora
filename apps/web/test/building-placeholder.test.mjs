@@ -101,3 +101,28 @@ test('building detail and mode visibility reuse the same window buffers',()=>{
  camera.position.set(0,10,20);building.updateDetail(camera,true);assert.equal(windows.visible,true);
  assert.equal(windows.instanceMatrix,buffer);building.dispose();
 });
+
+test('shared courtyard overview uses the configured building dimensions on every floor',()=>{
+ for (const floorNumber of [2,20]) {
+  const scene = new THREE.Scene();
+  const pose={id:'a',x:0,z:0,yaw:45,width:28,length:24,floorHeight:3.2,groundHeight:0.6};
+  const configured={...setting,floorNumber,floorsCount:24,elevation:0.6+(floorNumber-1)*3.2,buildingId:'a',environment:{buildings:[pose]}};
+  const building=addBuildingPlaceholder(scene,configured,bounds,2.8,true);
+  const camera=new THREE.PerspectiveCamera();
+  building.updateDetail(camera,true);
+  const envelope=scene.getObjectByName('building-envelope');
+  const box=new THREE.Box3().setFromObject(envelope);
+  const size=box.getSize(new THREE.Vector3());
+  assert.equal(size.x,28);assert.equal(size.z,24);
+  assert.ok(Math.abs(size.y-(0.6+24*3.2))<1e-8);
+  assert.ok(Math.abs(box.min.y+configured.elevation)<1e-8);
+  assert.equal(envelope.visible,true);
+  assert.equal(scene.getObjectByName('building-placeholder').visible,false);
+  building.updateDetail(camera,false);
+  assert.equal(envelope.visible,false);
+  assert.equal(scene.getObjectByName('building-placeholder').visible,true);
+  building.setVisible(false);building.updateDetail(camera,true);
+  assert.equal(envelope.visible,false);
+  building.dispose();assert.equal(scene.children.length,0);
+ }
+});

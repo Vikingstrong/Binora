@@ -406,7 +406,9 @@ export function ApartmentScene({
         look();
       } else {
         controls.target.copy(orbitCenter);
-        camera.position.copy(orbitCenter).add(new THREE.Vector3(orbitSpan, orbitSpan * 0.7, orbitSpan));
+        const outward = mode === "overview" ? building?.viewDirection : undefined;
+        const offset = outward ? outward.clone().multiplyScalar(orbitSpan * 1.25).add(new THREE.Vector3(-outward.z, 0, outward.x).multiplyScalar(orbitSpan * 0.35)).setY(orbitSpan * 0.35) : new THREE.Vector3(orbitSpan, orbitSpan * 0.7, orbitSpan);
+        camera.position.copy(orbitCenter).add(offset);
         controls.update();
       }
       draw();

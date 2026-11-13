@@ -11,6 +11,7 @@ import {
   type RoomType,
 } from "@binora/geometry";
 import { applyCommands, type EditorCommand } from "@binora/geometry/editor";
+import { continueContour } from "./contour-edit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { followRoomWallEdges } from "./room-wall-boundary";
@@ -117,7 +118,8 @@ export function useRoomsTool(
     return true;
   }
   function closeOutline() {
-    if (draft === null || draft.length < 3 || closed) return;
+    if(draft===null||closed)return;
+    if(draft.length<3){setError("Для замкнутого контура нужны минимум три точки");return;}
     const next = fittedOutline(draft);
     const issue = validate(next);
     if (issue) {
@@ -295,6 +297,12 @@ export function useRoomsTool(
       else saveOutline(d.next);
       setVertex(null);
     }
+    else if(!d.moved && (draft===null||closed)) {
+      const resumed=continueContour(d.original,d.index);
+      if(draft===null){setEditing(chosen?.id??null);setDraftPast([]);setDraftFuture([]);setDraft(resumed);setClosed(false);}
+      else changeDraft(resumed,false);
+      setVertex(resumed.length-1);setCursor(null);
+    }
     else if (!d.moved && d.index === 0 && draft !== null && !closed) closeOutline();
     return true;
   }
@@ -429,7 +437,7 @@ export function useRoomsTool(
           </div>
           <p className="text-sm text-muted-foreground" role="status">
             {draft !== null
-              ? `Точек: ${draft.length}. ${closed ? "Контур замкнут — сохраните комнату." : "Нажмите первый угол или «Замкнуть контур»."}`
+              ? `Точек: ${draft.length}. ${closed ? "Контур замкнут — сохраните комнату." : "Нажмите Esc, первый угол или «Замкнуть контур»."}`
               : chosen?.review
                 ? "Проверьте границы. Прежняя разметка сохранена, покрытие этой комнаты временно не показывается в 3D."
                 : `Площадь по модели: ${roomArea(chosen!.outline).toFixed(2)} м² · без толщины стен.`}
@@ -483,7 +491,7 @@ export function useRoomsTool(
           </div>
           {draft !== null && (
             <p className="text-sm text-muted-foreground">
-              Отмечайте углы по порядку по внутренней стороне стен. Ctrl+Z отменяет точку, Ctrl+Shift+Z возвращает её. «Сохранить комнату» также замыкает контур. Escape снимает выбор точки; кнопка «Отменить контур» удаляет черновик. Площадь объявления не меняется.
+              Отмечайте углы по порядку по внутренней стороне стен. Ctrl+Z отменяет точку, Ctrl+Shift+Z возвращает её. «Сохранить комнату» также замыкает контур. Escape замыкает контур; кнопка «Отменить контур» удаляет черновик. Площадь объявления не меняется.
             </p>
           )}
         </form>
@@ -697,6 +705,7 @@ export function useRoomsTool(
                 e.preventDefault();
                 e.stopPropagation();
                 if (i === 0 && draft !== null && !closed) closeOutline();
+                else if(draft===null||closed){const resumed=continueContour(points,i);if(draft===null){setEditing(chosen?.id??null);setDraftPast([]);setDraftFuture([]);setDraft(resumed);setClosed(false);}else changeDraft(resumed,false);setVertex(resumed.length-1);setCursor(null);}
                 else setVertex(i);
               }
             }}
@@ -740,6 +749,7 @@ export function useRoomsTool(
     move,
     release,
     cancel,
+    finish: closeOutline,
     deselect,
     deleteSelected,
     history,

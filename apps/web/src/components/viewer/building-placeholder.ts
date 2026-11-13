@@ -1,3 +1,4 @@
+import { addFloorAssembly } from './floor-assembly.ts';
 import * as THREE from 'three';
 import { generateFloorOutline, pointInOutline, type FloorPlanGeometry } from '@binora/geometry';
 import { outlineShape } from '../geometry/floor-surface.ts';
@@ -100,18 +101,36 @@ export function addBuildingPlaceholder(scene: THREE.Scene, setting: ViewerSettin
   const windows=new THREE.InstancedMesh(box,glass,transforms.length);windows.name='placeholder-windows';
   transforms.forEach((matrix,i)=>windows.setMatrixAt(i,matrix));if(transforms.length)group.add(windows);
   scene.add(group);
-  const framingBounds=new THREE.Box3().setFromObject(group);
+  // The external view uses the same reserved envelope as neighbouring buildings.
+  // Walking retains the open apartment storey and its actual window outline.
+  const assembly = addFloorAssembly(scene, setting, day, bounds);
+  const pose = setting.environment?.buildings.find(b => b.id === setting.buildingId);
+  const external = new THREE.Group(); external.name = 'building-envelope'; external.userData.exterior = true;
+  if (pose) {
+    const height = pose.groundHeight + setting.floorsCount * pose.floorHeight;
+    const envelope = new THREE.Mesh(box, wall);
+    envelope.position.set(center.x, bottom + height / 2, center.z);
+    envelope.scale.set(pose.width, height, pose.length);
+    external.add(envelope);
+    scene.add(external);
+  }
+  external.visible = false;
+  let visible = true;
+  const framingBounds=assembly?.bounds ?? new THREE.Box3().setFromObject(pose ? external : group);
   const focus = framingBounds.getCenter(new THREE.Vector3());
   const radius = framingBounds.getSize(new THREE.Vector3()).length() / 2;
   let detailsVisible = true;
-  return {bounds:framingBounds,
-    setVisible(visible: boolean) { group.visible = visible; },
+  return {bounds:framingBounds, viewDirection:assembly?.viewDirection,
+    setVisible(next: boolean) { visible = next; group.visible = next; external.visible = false; assembly?.setVisible(false); },
     updateDetail(camera: THREE.Camera, overview: boolean) {
+      group.visible = visible && !((pose || assembly) && overview);
+      assembly?.setVisible(visible && overview);
+      external.visible = visible && Boolean(pose) && !assembly && overview;
       const distance = Math.max(0, camera.position.distanceTo(focus) - radius);
       detailsVisible = distance < (detailsVisible ? 220 : 190);
       windows.visible = overview && detailsVisible;
     },
-    dispose(){scene.remove(group);windows.dispose();geometries.forEach(g=>g.dispose());wall.dispose();trim.dispose();glass.dispose();}};
+    dispose(){scene.remove(group);scene.remove(external);assembly?.dispose();windows.dispose();geometries.forEach(g=>g.dispose());wall.dispose();trim.dispose();glass.dispose();}};
 }
 /** Cover the actual footprint, including rooms, rather than its bounding rectangle. */
 export function addApartmentCeiling(scene:THREE.Scene,plan:FloorPlanGeometry,height:number,color:THREE.Color) {

@@ -44,3 +44,10 @@ Web и будущий mobile используют один API. Серверны
 Условная высота квартиры по этажу и фиксированный общий двор ЖК: [ADR-0026](decisions/0026-floor-height-simple-courtyard.md), [контракт](../specs/simple-courtyard.md). Без изменения схемы БД; генератор и сохраняемый JSON отложены.
 
 Сцена без пересоздания при смене режимов и дальняя детализация без снижения разрешения: [ADR-0027](decisions/0027-persistent-viewer-and-distance-detail.md).
+
+Общий JSON двора ЖК, параметры размещения корпусов и предварительное применение: [ADR-0028](decisions/0028-shared-project-environment.md), [спецификация](../specs/project-environment.md). Прежний simple-v1 остаётся fallback для сцен без контекста сохранённого ЖК.
+
+
+Схема этажа/размещение квартир/внешняя сборка: [ADR-0029](decisions/0029-floor-layout-assembly.md), [контракт](../specs/floor-layout.md). Новая миграция рабочей БД требует отдельного разрешения.
+
+Общий стандарт взаимодействия редакторов: [ADR-0030](decisions/0030-editor-interaction-contract.md), [контракт](../specs/editor-interactions.md).

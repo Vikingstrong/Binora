@@ -43,6 +43,8 @@ model Developer {
 }
 
 model Project {
+  environment Json?
+  environmentRevision Int @default(0)
   id                String            @id @default(uuid()) @db.Uuid
   developerId       String            @db.Uuid
   name              String            @db.VarChar(160)
@@ -78,6 +80,7 @@ model Building {
 }
 
 model Floor {
+  layout FloorLayout?
   id          String      @id @default(uuid()) @db.Uuid
   developerId String      @db.Uuid
   buildingId  String      @db.Uuid
@@ -286,4 +289,14 @@ model ApartmentFurniture {
   apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
   @@id([userId, apartmentId])
   @@index([apartmentId])
+}
+
+model FloorLayout {
+  floorId String @id @db.Uuid
+  floor Floor @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  revision Int @default(1)
+  document Json
+  drawingKey String? @db.VarChar(80)
+  drawingWidth Int?
+  drawingHeight Int?
 }

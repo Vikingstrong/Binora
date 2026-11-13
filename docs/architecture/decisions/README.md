@@ -34,3 +34,11 @@
 - [0023 — общий масштаб по площадям комнат и внутренние размеры](0023-room-area-calibration.md).
 
 - [0024 — исходная и личная мебель, мобильное управление](0024-furniture-layouts.md).
+
+- [ADR-0028 — общий snapshot окружения ЖК](0028-shared-project-environment.md).
+
+
+[ADR-0029: размещение квартир на схеме этажа](0029-floor-layout-assembly.md).
+
+
+[ADR-0030: общий контракт редакторов](0030-editor-interaction-contract.md).

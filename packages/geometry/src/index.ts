@@ -1,4 +1,8 @@
-import { parseFurniture, furniturePlacementCheck, type PlanFurniture } from "./furniture.ts";
+import {
+  parseFurniture,
+  furniturePlacementCheck,
+  type PlanFurniture,
+} from "./furniture.ts";
 export * from "./furniture.ts";
 import { parseRooms, type PlanRoom } from "./rooms.ts";
 export * from "./rooms.ts";
@@ -563,13 +567,17 @@ export function parseGeometry(input: unknown): FloorPlanGeometry {
     ...(viewer ? { viewer } : {}),
     ...(floor ? { floor } : {}),
   };
-  const withFurniture = root.furniture === undefined ? result : { ...result, furniture: parseFurniture(root.furniture) };
-  const complete = root.rooms === undefined
-    ? withFurniture
-    : {
-        ...withFurniture,
-        rooms: parseRooms(root.rooms, result, parseSurfaceMaterial),
-      };
+  const withFurniture =
+    root.furniture === undefined
+      ? result
+      : { ...result, furniture: parseFurniture(root.furniture) };
+  const complete =
+    root.rooms === undefined
+      ? withFurniture
+      : {
+          ...withFurniture,
+          rooms: parseRooms(root.rooms, result, parseSurfaceMaterial),
+        };
   if (complete.furniture?.length) {
     const check = furniturePlacementCheck(complete);
     for (const f of complete.furniture) {
@@ -994,3 +1002,9 @@ export function doorFrameBoxes(d: DoorModel): WallBox[] {
     rotationY: d.rotationY,
   }));
 }
+
+export * from "./project-environment.ts";
+
+export { onFloorFacade, emptyFloorLayout, parseFloorLayout, validateFloorLayout, outlineCenter, apartmentToFloor, floorToApartment } from './floor-layout.ts';
+export type { FloorLayout, FloorPlacement, FloorSpace, LayoutPlan, BuildingAssembly } from './floor-layout.ts';
+export { snapApartmentToFacade, collectFacadeWindows, facadeWallPieces } from './facade.ts';

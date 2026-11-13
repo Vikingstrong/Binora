@@ -98,7 +98,7 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-it('atomically creates a Member, three views and hashed session; never returns password or token', async () => {
+it('atomically creates a Member and hashed session without exposing legacy view limits', async () => {
   const response = await mutation('register').send(credentials).expect(201);
   userId = response.body.id;
   cookie = getCookie(response);
@@ -108,7 +108,6 @@ it('atomically creates a Member, three views and hashed session; never returns p
     email: credentials.email,
     role: 'MEMBER',
     developerId: null,
-    viewBalance: 3,
   });
   const stored = await db.user.findUniqueOrThrow({ where: { id: userId } });
   expect(stored.passwordHash).toMatch(/^scrypt\$/);

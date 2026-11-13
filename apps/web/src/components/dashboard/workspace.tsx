@@ -1,4 +1,5 @@
 "use client";
+import { ProjectEnvironmentEditor } from "./project-environment";
 import { HomepageCompanies } from "./homepage-companies";
 import { ConstructionEditor } from "./construction-editor";
 import Link from "next/link";
@@ -138,7 +139,7 @@ function Shell({
           aria-label="Навигация кабинета"
           className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 lg:flex-col"
         >
-          {[...links, {label:"Сообщения",href:"/messages"}].map((l) => (
+          {[...links, { label: "Сообщения", href: "/messages" }].map((l) => (
             <Link
               key={l.href}
               href={l.href}
@@ -525,10 +526,7 @@ function Users({ company }: { company?: Company }) {
               <p className="break-all text-sm text-muted-foreground">
                 ID: {person.id}
               </p>
-              <p>
-
-                {person.isActive ? "Активен" : "Неактивен"}
-              </p>
+              <p>{person.isActive ? "Активен" : "Неактивен"}</p>
               {person.role !== "OWNER" && person.isActive && (
                 <Assignment
                   user={person}
@@ -770,7 +768,12 @@ function EntityWorkspace({
       {route.tab === "photos" && (
         <PhotoGallery kind="projects" id={project.id} name={project.name} />
       )}{" "}
-      {route.tab === "buildings" && <Buildings project={project} />}
+      {route.tab === "buildings" && (
+        <>
+          <ProjectEnvironmentEditor key={project.id} projectId={project.id} />
+          <Buildings project={project} />
+        </>
+      )}
     </>
   );
 }

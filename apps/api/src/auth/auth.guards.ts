@@ -43,7 +43,7 @@ export class AuthMutationGuard implements CanActivate {
             request.path,
           )) ||
           (request.method === 'POST' &&
-            /^\/admin\/buildings\/[0-9a-f-]{36}\/(plans|apartments\/[0-9a-f-]{36}\/photos)$/.test(
+            /^\/admin\/buildings\/[0-9a-f-]{36}\/(plans|floors\/[0-9]+\/layout\/drawing|apartments\/[0-9a-f-]{36}\/photos)$/.test(
               request.path,
             ))
           ? 'multipart/form-data'

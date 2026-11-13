@@ -6,6 +6,7 @@ import {
   type FloorPlanGeometry,
 } from "@binora/geometry";
 import type { EditorCommand } from "@binora/geometry/editor";
+import { continueContour } from "./contour-edit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLengthUnit } from "./length-unit";
@@ -42,6 +43,26 @@ export function useFloorTool(
     [mode, setMode] = useState<"edit" | "notch">("edit"),
     [error, setError] = useState(""),
     [invalid, setInvalid] = useState(false);
+  const draftPast = useRef<(Point[] | null)[]>([]),
+    draftFuture = useRef<(Point[] | null)[]>([]);
+  function recordDraft(next: Point[]) {
+    draftPast.current.push(draft);
+    draftPast.current = draftPast.current.slice(-100);
+    draftFuture.current = [];
+    setDraft(next);
+  }
+  function history(redo = false) {
+    if (!active) return false;
+    const stack = redo ? draftFuture.current : draftPast.current;
+    if (!stack.length) return draft !== null;
+    const next = stack.pop()!;
+    (redo ? draftPast : draftFuture).current.push(draft);
+    setDraft(next);
+    setPreview(null);
+    setError("");
+    setSelected(null);
+    return true;
+  }
   const drag = useRef<Drag | null>(null);
   const points = draft ?? plan.floor?.outline ?? [];
   const shown = preview ?? points;
@@ -57,6 +78,8 @@ export function useFloorTool(
   }
   function cancel() {
     drag.current = null;
+    draftPast.current = [];
+    draftFuture.current = [];
     setPreview(null);
     setDraft(null);
     setError("");
@@ -70,7 +93,7 @@ export function useFloorTool(
       return false;
     }
     if (draft !== null) {
-      setDraft(next);
+      recordDraft(next);
       setError("");
       return true;
     }
@@ -86,6 +109,8 @@ export function useFloorTool(
     if (draft && validOutline(draft)) {
       if (commit([{ type: "setFloor", floor: { outline: draft } }])) {
         setDraft(null);
+        draftPast.current = [];
+        draftFuture.current = [];
         setSelected(null);
       }
     } else setError("Нужны хотя бы 3 разные точки и контур без пересечений");
@@ -94,13 +119,13 @@ export function useFloorTool(
     if (!active) return false;
     if (draft !== null) {
       if (draft.length < 256) {
-        setDraft([...draft, p]);
+        recordDraft([...draft, p]);
         setSelected(draft.length);
       }
       return true;
     }
     if (!plan.floor) {
-      setDraft([p]);
+      recordDraft([p]);
       setSelected(0);
     }
     return true;
@@ -179,9 +204,14 @@ export function useFloorTool(
     drag.current = null;
     setPreview(null);
     setInvalid(false);
+    if (!d.moved && d.kind === "vertex" && !d.draft) {
+      recordDraft(continueContour(d.original, d.index));
+      setSelected(d.original.length - 1);
+      return true;
+    }
     if (d.moved) {
       if (d.valid) {
-        if (d.draft) setDraft(d.next);
+        if (d.draft) recordDraft(d.next);
         else apply(d.next);
       } else
         setError(
@@ -275,7 +305,7 @@ export function useFloorTool(
             variant="outline"
             disabled={!draft.length}
             onClick={() => {
-              setDraft(draft.slice(0, -1));
+              recordDraft(draft.slice(0, -1));
               setSelected(null);
             }}
           >
@@ -523,7 +553,10 @@ export function useFloorTool(
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  setSelected(i);
+                  if (draft === null) {
+                    recordDraft(continueContour(points, i));
+                    setSelected(points.length - 1);
+                  } else setSelected(i);
                   setEdge(null);
                 }
               }}
@@ -539,6 +572,8 @@ export function useFloorTool(
     move,
     release,
     cancel,
+    finish,
+    history,
     dragging: () => !!drag.current,
     pending: () => draft !== null,
     deleteSelected,

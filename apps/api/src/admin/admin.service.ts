@@ -1,3 +1,7 @@
+import { floorLayoutReady } from './floor-layout.service.js';
+import { isDeepStrictEqual } from 'node:util';
+import { readProjectEnvironment } from './project-environment.js';
+import { generateEnvironment, parseEnvironment } from '@binora/geometry';
 import { checkPublication } from '../media/publication.js';
 import {
   BadRequestException,
@@ -126,6 +130,94 @@ export class AdminService {
           select: buildingSelect,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
+      },
+      true,
+    );
+  }
+  environment(
+    actorId: string,
+    projectId: string,
+    raw?: unknown,
+    preview = false,
+  ) {
+    return this.inCompany(
+      actorId,
+      async (tx, company) => {
+        await this.project(tx, company, projectId);
+        const current = await readProjectEnvironment(tx, projectId);
+        if (raw === undefined) return current;
+        let next;
+        let v: Record<string, unknown>;
+        try {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+            throw Error('Некорректный запрос');
+          v = raw as Record<string, unknown>;
+          const allowed = preview
+            ? ['seed', 'buildings']
+            : ['revision', 'environment'];
+          if (Object.keys(v).some((k) => !allowed.includes(k)))
+            throw Error('Неизвестные поля');
+          next = preview
+            ? generateEnvironment(v.seed as number, v.buildings)
+            : parseEnvironment(v.environment);
+          const ids = current.buildings.map((b) => b.id).sort();
+          if (
+            JSON.stringify(next.buildings.map((b) => b.id).sort()) !==
+            JSON.stringify(ids)
+          )
+            throw Error(
+              'Состав корпусов изменился. Загрузите настройки заново',
+            );
+        } catch (e) {
+          throw new BadRequestException({
+            code: 'INVALID_ENVIRONMENT',
+            message: e instanceof Error ? e.message : 'Проверьте окружение',
+          });
+        }
+        if (await floorLayoutReady(tx)) {
+          const floors = await tx.floor.findMany({
+            where: { building: { projectId }, layout: { isNot: null } },
+            select: {
+              buildingId: true,
+              layout: { select: { document: true } },
+            },
+          });
+          for (const f of floors) {
+            const p = next.buildings.find((p) => p.id === f.buildingId);
+            const doc = f.layout?.document as
+              { outline?: { x: number; z: number }[] } | undefined;
+            if (
+              p &&
+              Array.isArray(doc?.outline) &&
+              doc.outline.some(
+                (v) =>
+                  Math.abs(v.x) > p.width / 2 || Math.abs(v.z) > p.length / 2,
+              )
+            )
+              throw new BadRequestException({
+                code: 'INVALID_ENVIRONMENT',
+                message:
+                  'Габариты корпуса меньше сохранённой схемы этажа. Сначала измените схему или увеличьте габариты.',
+              });
+          }
+        }
+        if (preview) return { ...current, environment: next };
+        if (!Number.isInteger(v.revision) || v.revision !== current.revision)
+          throw new ConflictException({ code: 'ENVIRONMENT_CONFLICT' });
+        if (isDeepStrictEqual(current.environment, next)) return current;
+        const saved = await tx.project.update({
+          where: { id: projectId },
+          data: {
+            environment: next as unknown as Prisma.InputJsonValue,
+            environmentRevision: { increment: 1 },
+          },
+          select: { environmentRevision: true },
+        });
+        return {
+          ...current,
+          revision: saved.environmentRevision,
+          environment: next,
+        };
       },
       true,
     );

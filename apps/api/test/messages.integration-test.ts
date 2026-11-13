@@ -323,6 +323,10 @@ it('revoking or moving the handler releases the queue and immediately blocks acc
     data: { developerId: ids.foreignCompany },
   });
   await get(conversation, other).expect(404);
+  // The forbidden thread read rolls back its transaction. A successful buyer
+  // read commits invalid-handler cleanup before both admins are restored.
+  await get(conversation).expect(200);
+  expect((await db.conversation.findUniqueOrThrow({where:{id:conversation}})).assignedAdminId).toBeNull();
   await db.user.updateMany({
     where: { id: { in: [ids.admin, ids.second] } },
     data: { role: 'ADMIN', developerId: ids.company },

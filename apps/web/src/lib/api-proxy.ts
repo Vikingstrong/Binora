@@ -15,13 +15,13 @@ const ownerAllowed: Record<string, RegExp> = {
 const adminAllowed: Record<string, RegExp> = {
   DELETE: new RegExp(`^buildings/${uuid}/(photos|plans)/${uuid}$`),
   GET: new RegExp(
-    `^(buildings/${uuid}/(floors|plans|plans/${uuid}/(editor|drawing)|photos/${uuid})|company|projects|projects/${uuid}/buildings)$`,
+    `^(buildings/${uuid}/(floors|floors/[0-9]+/layout(/drawing)?|plans|plans/${uuid}/(editor|drawing)|photos/${uuid})|company|projects|projects/${uuid}/(buildings|environment))$`,
   ),
   POST: new RegExp(
-    `^(projects/${uuid}/buildings|buildings/${uuid}/(preview|generate|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,
+    `^(projects/${uuid}/(buildings|environment/preview)|buildings/${uuid}/(preview|generate|floors/[0-9]+/layout/(drawing|copy|range-preview|range-apply)|plans|apartments/${uuid}/photos|floors/[0-9]+/apartments))$`,
   ),
   PUT: new RegExp(
-    `^(buildings/${uuid}/plans/${uuid}(/editor)?|buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/construction|projects/${uuid}/buildings/${uuid})$`,
+    `^(buildings/${uuid}/floors/[0-9]+/layout|buildings/${uuid}/plans/${uuid}(/editor)?|buildings/${uuid}/floors/[0-9]+/apartments/${uuid}|company|projects/${uuid}/(construction|environment)|projects/${uuid}/buildings/${uuid})$`,
   ),
 };
 const mediaAllowed: Record<string, RegExp> = {
@@ -128,7 +128,7 @@ export async function proxy(
         new RegExp(`^buildings/${uuid}/plans/${uuid}$`).test(path)) ||
       (namespace === "admin" &&
         request.method === "POST" &&
-        /\/(plans|photos)$/.test(path)) ||
+        /\/(plans|photos|layout\/drawing)$/.test(path)) ||
       (namespace === "media" &&
         (request.method === "POST" ||
           (request.method === "PUT" &&
@@ -178,9 +178,16 @@ export async function proxy(
           namespace === "admin" &&
             /^buildings\/[^/]+\/plans\/[^/]+\/editor$/.test(path)
             ? 2 * 1024 * 1024
-            : namespace === "admin" && path.startsWith("buildings/")
-              ? 65536
-              : namespace === "viewer" && path.endsWith("/furniture") ? 65536 : 8192,
+            : namespace === "admin" &&
+                /\/floors\/[0-9]+\/layout(\/(copy|range-preview|range-apply))?$/.test(path)
+              ? 512 * 1024
+              : namespace === "admin" && path.startsWith("buildings/")
+                ? 65536
+                : (namespace === "viewer" && path.endsWith("/furniture")) ||
+                    (namespace === "admin" &&
+                      /\/environment(\/preview)?$/.test(path))
+                  ? 65536
+                  : 8192,
         );
         if (!multipart) JSON.parse(body as string);
       } catch {

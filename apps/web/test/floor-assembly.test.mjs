@@ -1,0 +1,78 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {addFloorAssembly} from '../src/components/viewer/floor-assembly.ts';
+import {addGeneratedCourtyard} from '../src/components/viewer/generated-courtyard.ts';
+import {emptyFloorLayout,apartmentToFloor,outlineCenter,floorToApartment} from '../../../packages/geometry/src/floor-layout.ts';
+import {generateEnvironment,defaultPlacements,projectToApartment} from '../../../packages/geometry/src/project-environment.ts';
+const rect=[{x:10,z:20},{x:14,z:20},{x:14,z:26},{x:10,z:26}];
+const placement={apartmentId:'apt',planId:'p',revision:1,x:5,z:-3,yaw:90};
+const layout={...emptyFloorLayout(),outline:[{x:-14,z:-12},{x:14,z:-12},{x:14,z:12},{x:-14,z:12}],apartments:[placement]};
+const source={id:'p',revision:1,outline:rect,windows:[]};
+const environment=generateEnvironment(2,[{...defaultPlacements(['b'])[0],x:40,z:30,yaw:45}]);
+const setting={projectId:'project',buildingId:'b',floorNumber:1,floorsCount:5,elevation:0.6,floorHeight:3,environment,assembly:{selectedApartmentId:'apt',floors:[{number:1,layout}],plans:[source]},buildingFloors:{b:5}};
+test('building shell and shared courtyard use the same selected apartment pose',()=>{
+ const scene=new THREE.Scene(),shell=addFloorAssembly(scene,setting,true);
+ const bounds=new THREE.Box3(new THREE.Vector3(10,0,20),new THREE.Vector3(14,3,26));
+ const courtyard=addGeneratedCourtyard(scene,setting,bounds,true);
+ scene.updateMatrixWorld(true);
+ const origin=scene.getObjectByName('floor-assembly').localToWorld(new THREE.Vector3(0,0,0));
+ const expected=floorToApartment({x:0,z:0},placement,outlineCenter(rect));
+ assert.ok(Math.abs(origin.x-expected.x)<1e-8);assert.ok(Math.abs(origin.z-expected.z)<1e-8);
+ const tree=environment.objects.find(o=>o.kind==='tree'),world=scene.getObjectByName('project-environment:project').localToWorld(new THREE.Vector3(tree.x,0,tree.z));
+ const floor=projectToApartment(tree.x,tree.z,environment.buildings[0],{x:0,z:0}),local=floorToApartment(floor,placement,outlineCenter(rect));
+ assert.ok(Math.abs(world.x-local.x)<1e-8);assert.ok(Math.abs(world.z-local.z)<1e-8);
+ const point=rect[0],mapped=apartmentToFloor(point,placement,outlineCenter(rect)),back=scene.getObjectByName('floor-assembly').localToWorld(new THREE.Vector3(mapped.x,setting.elevation,mapped.z));
+ assert.ok(Math.abs(back.x-point.x)<1e-8);assert.ok(Math.abs(back.z-point.z)<1e-8);
+ shell.setVisible(true);assert.equal(scene.getObjectByName('floor-assembly').visible,true);
+ assert.ok(shell.bounds.max.y>10);shell.dispose();courtyard();assert.equal(scene.children.length,0);
+});
+test('missing layout keeps the existing fallback instead of inventing an apartment position',()=>{
+ assert.equal(addFloorAssembly(new THREE.Scene(),{...setting,assembly:undefined},true),null);
+});
+test('facade windows and selected highlight sit outside the wall; initial camera faces the apartment',()=>{
+ const scene=new THREE.Scene();
+ const near={...placement,x:11,z:0,yaw:-90};
+ const sourceWithWindow={...source,windows:[{a:{x:10,z:20.1},b:{x:14,z:20.1},sill:0.8,height:1.4}]};
+ const data={...setting,assembly:{...setting.assembly,plans:[sourceWithWindow],floors:[{number:1,layout:{...layout,apartments:[near]}}]}};
+ const shell=addFloorAssembly(scene,data,true);assert.ok(shell.viewDirection);
+ const group=scene.getObjectByName('floor-assembly'),highlight=group.children.find(m=>m.material?.color?.getHex()===0x22b8a3);
+ assert.ok(highlight);const matrices=highlight.isInstancedMesh?Array.from({length:highlight.count},(_,i)=>{const m=new THREE.Matrix4();highlight.getMatrixAt(i,m);return m;}):[highlight.matrix];
+ assert.ok(matrices.every(m=>new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5)).applyMatrix4(m).min.x>14));
+ assert.ok(shell.viewDirection.length()>0.99);
+ shell.dispose();
+});
+test('an outline-only layout builds a concave facade without a selected apartment',()=>{
+ const outline=[{x:-8,z:-6},{x:8,z:-6},{x:8,z:0},{x:2,z:0},{x:2,z:6},{x:-8,z:6}];
+ const data={...setting,floorsCount:1,assembly:{floors:[{number:1,layout:{...layout,outline,apartments:[]}}],plans:[],selectedApartmentId:'apt'}};
+ const scene=new THREE.Scene(),shell=addFloorAssembly(scene,data,true);
+ assert.ok(shell);shell.setVisible(true);scene.updateMatrixWorld(true);
+ const ray=new THREE.Raycaster(new THREE.Vector3(6,100,4),new THREE.Vector3(0,-1,0));
+ assert.equal(ray.intersectObjects(scene.children,true).length,0);
+ assert.ok(shell.bounds.getSize(new THREE.Vector3()).x<17);
+ shell.dispose();assert.equal(scene.children.length,0);
+});
+test('copied facade windows render without apartment identities and neighbor models replace boxes',()=>{
+ const b={...defaultPlacements(['n'])[0],id:'n',x:100};
+ const env=generateEnvironment(3,[environment.buildings[0],b]);
+ const own={...emptyFloorLayout(),outline:[{x:-8,z:-6},{x:8,z:-6},{x:8,z:6},{x:-8,z:6}],facadeWindows:[{a:{x:-2,z:-6},b:{x:2,z:-6},sill:1,height:1.4}]};
+ const neighbor={floors:[{number:1,layout:own}],plans:[],selectedApartmentId:''};
+ const scene=new THREE.Scene(),dispose=addGeneratedCourtyard(scene,{...setting,environment:env,buildingAssemblies:{n:neighbor},buildingFloors:{b:5,n:1}},new THREE.Box3(),true);
+ const group=scene.getObjectByName('floor-assembly');assert.ok(group);
+ assert.equal(group.position.x,100);
+ assert.ok(group.children.some(m=>m.material?.color?.getHex()===0x7296a8));
+ dispose();assert.equal(scene.children.length,0);
+});
+test('an attached apartment window cuts the building wall and selection highlight',()=>{
+ const plan={id:'p',revision:1,outline:[{x:-2,z:-3},{x:2,z:-3},{x:2,z:3},{x:-2,z:3}],windows:[{a:{x:2,z:-1},b:{x:2,z:1},sill:1,height:1.4}]};
+ const floor={...emptyFloorLayout(),outline:[{x:-10,z:-10},{x:10,z:-10},{x:10,z:10},{x:-10,z:10}],apartments:[{apartmentId:'apt',planId:'p',revision:1,x:8,z:0,yaw:0}]};
+ const scene=new THREE.Scene();
+ const shell=addFloorAssembly(scene,{...setting,floorsCount:1,assembly:{floors:[{number:1,layout:floor}],plans:[plan],selectedApartmentId:'apt'}},true);
+ shell.setVisible(true);scene.updateMatrixWorld(true);
+ const group=scene.getObjectByName('floor-assembly');
+ const walls=group.children.filter(m=>[0xc5bbaa,0x22b8a3].includes(m.material?.color?.getHex()));
+ const ray=new THREE.Raycaster(new THREE.Vector3(5,1.5,0),new THREE.Vector3(-1,0,0),0,4);
+ assert.equal(ray.intersectObjects(walls).length,0);
+ ray.set(new THREE.Vector3(5,0.5,0),new THREE.Vector3(-1,0,0));assert.ok(ray.intersectObjects(walls).length);
+ shell.dispose();
+});

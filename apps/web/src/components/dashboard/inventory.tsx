@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
+import { FloorLayoutEditor } from "./floor-layout-editor";
 import { PlanLibrary, type LibraryPlan } from "./plan-library";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -186,6 +187,7 @@ export function Inventory({
 }: {
   building: { id: string; name: string; floorsCount: number };
 }) {
+  const [layoutDirty, setLayoutDirty] = useState(false);
   const base = `buildings/${building.id}`;
   const [floors, setFloors] = useState<Floor[]>([]),
     [plans, setPlans] = useState<Plan[]>([]);
@@ -196,7 +198,9 @@ export function Inventory({
     [preview, setPreview] = useState<(Apartment & { floor: number })[] | null>(
       null,
     );
-  const [mode, setMode] = useState<"floors" | "generate" | "plans">("floors"),
+  const [mode, setMode] = useState<"floors" | "generate" | "plans" | "layout">(
+      "floors",
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -251,17 +255,31 @@ export function Inventory({
     <section className="space-y-5 border-t pt-6">
       <h3>{building.name}: этажи и квартиры</h3>
       <div className="flex flex-wrap gap-2">
-        {(["floors", "generate", "plans"] as const).map((m, i) => (
+        {(["floors", "generate", "plans", "layout"] as const).map((m, i) => (
           <Button
             key={m}
             variant={mode === m ? "default" : "outline"}
             disabled={busy}
             onClick={() => {
+              if (
+                layoutDirty &&
+                !window.confirm(
+                  "Покинуть схему этажа без сохранения изменений?",
+                )
+              )
+                return;
               setMode(m);
               setEditor(null);
             }}
           >
-            {["Квартиры по этажам", "Заполнить этажи", "Типовые планировки"][i]}
+            {
+              [
+                "Квартиры по этажам",
+                "Заполнить этажи",
+                "Типовые планировки",
+                "Схема этажа",
+              ][i]
+            }
           </Button>
         ))}
       </div>
@@ -274,6 +292,38 @@ export function Inventory({
       {notice && <p role="status">{notice}</p>}
       {!loaded && !error && <p role="status">Загрузка…</p>}
       <fieldset disabled={busy || !loaded} className="min-w-0 space-y-5">
+        {mode === "layout" && (
+          <>
+            <label className="block max-w-xs">
+              Этаж
+              <Input
+                type="number"
+                min={1}
+                max={building.floorsCount}
+                value={floor}
+                onChange={(e) => {
+                  if (
+                    Number.isInteger(e.target.valueAsNumber) &&
+                    e.target.valueAsNumber >= 1 &&
+                    e.target.valueAsNumber <= building.floorsCount &&
+                    (!layoutDirty ||
+                      window.confirm(
+                        "Перейти на другой этаж без сохранения изменений схемы?",
+                      ))
+                  )
+                    setFloor(e.target.valueAsNumber);
+                }}
+              />
+            </label>
+            <FloorLayoutEditor
+              key={`${building.id}-${floor}`}
+              buildingId={building.id}
+              floor={floor}
+              floorsCount={building.floorsCount}
+              onDirtyChange={setLayoutDirty}
+            />
+          </>
+        )}
         {mode === "floors" && (
           <>
             <label className="block max-w-xs space-y-2">

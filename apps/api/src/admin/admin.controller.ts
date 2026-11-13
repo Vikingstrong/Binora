@@ -1,4 +1,9 @@
 import {
+  EnvironmentDto,
+  EnvironmentPreviewInputDto,
+  EnvironmentSaveInputDto,
+} from './environment.dto.js';
+import {
   Body,
   Controller,
   Get,
@@ -94,6 +99,40 @@ export class AdminController {
     @Body() data: unknown,
   ) {
     return this.admin.saveConstruction(req.currentUser.id, project, data);
+  }
+  @RequireRoles('ADMIN', 'OWNER')
+  @Get('projects/:projectId/environment')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: EnvironmentDto })
+  environment(
+    @Req() req: AuthRequest,
+    @Param('projectId', ParseUUIDPipe) project: string,
+  ) {
+    return this.admin.environment(req.currentUser.id, project);
+  }
+  @RequireRoles('ADMIN', 'OWNER')
+  @Post('projects/:projectId/environment/preview')
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({ type: EnvironmentPreviewInputDto })
+  @ApiCreatedResponse({ type: EnvironmentDto })
+  environmentPreview(
+    @Req() req: AuthRequest,
+    @Param('projectId', ParseUUIDPipe) project: string,
+    @Body() body: unknown,
+  ) {
+    return this.admin.environment(req.currentUser.id, project, body, true);
+  }
+  @RequireRoles('ADMIN', 'OWNER')
+  @Put('projects/:projectId/environment')
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({ type: EnvironmentSaveInputDto })
+  @ApiOkResponse({ type: EnvironmentDto })
+  environmentSave(
+    @Req() req: AuthRequest,
+    @Param('projectId', ParseUUIDPipe) project: string,
+    @Body() body: unknown,
+  ) {
+    return this.admin.environment(req.currentUser.id, project, body);
   }
   @RequireRoles('ADMIN', 'OWNER')
   @Get('projects/:projectId/buildings')

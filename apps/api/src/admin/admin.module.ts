@@ -1,3 +1,5 @@
+import { FloorLayoutService } from './floor-layout.service.js';
+import { FloorLayoutController } from './floor-layout.controller.js';
 import { ImageProcessor } from '../media/image-processor.js';
 import { LocalPhotoStorage } from '../media/local-photo-storage.js';
 import { InventoryController } from './inventory.controller.js';
@@ -9,8 +11,9 @@ import { AdminController } from './admin.controller.js';
 import { AdminService } from './admin.service.js';
 @Module({
   imports: [AuthModule, DatabaseModule],
-  controllers: [AdminController, InventoryController],
+  controllers: [AdminController, InventoryController, FloorLayoutController],
   providers: [
+    FloorLayoutService,
     AdminService,
     InventoryService,
     ImageProcessor,
